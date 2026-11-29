@@ -2,16 +2,16 @@
 title: Entwicklerdokumentation
 subtitle: Aufbau, Bauen und offene Befunde
 kicker: Obfuskation
-version: 1.14.0
+version: 1.14.1
 author: Gregor Stübner & Claude (Anthropic)
-date: 14.11.2026
+date: 29.11.2026
 lang: de
 preset: modern
 ---
 
 # Entwicklerdokumentation
 
-Fassung 1.14.0 · Stand 14. November 2026
+Fassung 1.14.1 · Stand 29. November 2026
 
 Diese Dokumentation richtet sich an alle, die Obfuskation bauen, erweitern
 oder abnehmen wollen. Sie setzt Vertrautheit mit C# und .NET voraus und

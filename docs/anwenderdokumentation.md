@@ -2,16 +2,16 @@
 title: Anwenderdokumentation
 subtitle: Oberfläche obfuskation-gui
 kicker: Obfuskation
-version: 1.14.0
+version: 1.14.1
 author: Gregor Stübner & Claude (Anthropic)
-date: 14.11.2026
+date: 29.11.2026
 lang: de
 preset: modern
 ---
 
 # Anwenderdokumentation
 
-Fassung 1.14.0 · Stand 14. November 2026
+Fassung 1.14.1 · Stand 29. November 2026
 
 Die Bilder zeigen teilweise noch den Stand 1.9.
 
@@ -596,16 +596,17 @@ Einstellungen haben — `token`, `expression`, `pattern`, `wordlist`,
 `dateGeneralize`, jede Zeile mit Titel und Beispielwert. Drei eigene Blöcke
 dazu: **„Domain“** (nur `email`, Vorgabe `example.invalid`), **„Land“** (nur
 `iban`/`bic`, zweistelliger Ländercode, Vorgabe `DE`) und **„Eigene
-Datumsformate“** (für alle drei Datumsarten, ein Format je Zeile, geprüft vor
-den eingebauten). Eine Domain, die nicht erkennbar reserviert ist (etwa nicht
+Datumsformate“** (für alle drei Datumsarten, ein Format je Zeile;
+gesetzt **ersetzen** sie die eingebauten Formate). Eine Domain, die nicht erkennbar reserviert ist (etwa nicht
 auf `.test` oder `.invalid` endet), bekommt eine Warnung: die erzeugten
 Adressen könnten sonst echten Postfächern gehören. Bei „Datum verschoben“
 (`dateShift`) stellt man zusätzlich die **höchste Verschiebung** in Tagen ein
 (1 bis 36 500, Vorgabe 400); die tatsächliche Verschiebung wird daraus je
-Projekt fest ausgewürfelt. Achtung beim Bearbeiten: Diese Art hat keine
-Ersetzungstabelle, sie rechnet nur zurück. Wer den Wert eines schon
-benutzten Generators ändert, kann ältere Pseudodateien danach nicht mehr
-korrekt zurückführen — der Dialog warnt davor, sobald der Wert abweicht. Für
+Projekt fest ausgewürfelt und beim ersten echten Lauf in der Ersetzungstabelle
+(`dateOffsets`) festgehalten. Achtung beim Bearbeiten: Für bestehende
+Ersetzungstabellen gilt weiterhin der festgehaltene Versatz (der Lauf warnt
+darauf hin), damit ältere Pseudodateien umkehrbar bleiben; für einen neuen
+Versatz braucht es einen neuen Generator mit `"type": "dateShift"`. Für
 die drei Datumsarten nimmt die Vorschau ein Datum als Beispiel, für `email`,
 `iban` und `bic` einen passenden Musterwert. Die übrigen eingebauten
 Generatoren (etwa `numericId`) lassen sich weiterhin als eigener Namensraum
@@ -1083,23 +1084,6 @@ und nennt die Zahl der vergebenen Werte.
   Suchmuster im Profil oder in der Erweiterungsdatei. Die Oberfläche weist
   beim Anlegen darauf hin; diese Dateien dann nicht weitergeben.
 
-Eine Eigenheit verdient besondere Aufmerksamkeit:
-
-> **Eine leere Generatorauswahl bei einem eigenen Namensraum ist kein
-> Fehler, der zu korrigieren wäre.** Ist einem Feld ein selbst angelegter
-> Generator zugewiesen (wie `belegNummer` im Beispiel oben), kann es
-> vorkommen, dass die Generatorauswahl leer erscheint, obwohl die Regel
-> korrekt arbeitet — die Vorschau zeigt dann trotzdem den richtigen Wert.
-> **Keinesfalls** in diesem Fall einen Generator aus der Liste auswählen:
-> das würde den eigenen Namensraum aufheben und Felder wie Belegnummer und
-> Personennummer könnten wieder dasselbe Pseudonym bekommen. Einzelheiten
-> zur Ursache stehen in `entwicklerdokumentation.md` unter den offenen
-> Befunden.
-
-![Belegnummer korrekt auf den eigenen Namensraum „belegNummer“ gestellt (Vorschau 13535 → 84512), die Generatorauswahl zeigt dabei nichts an.](bilder/gui-fehler-generator-leer.png)
-*Belegnummer korrekt auf den eigenen Namensraum „belegNummer“ gestellt
-(Vorschau 13535 → 84512), die Generatorauswahl zeigt dabei nichts an.*
-
 ## 10. Für die Kommandozeile
 
 Wer Abläufe automatisieren will, findet auf der Kommandozeile dieselbe
@@ -1265,7 +1249,7 @@ Datei, der Generator-Dialog lässt beim Anlegen keinen eingebauten Namen zu.
 | `keepFirst`, `keepLast` | `partialMask` | sichtbare Zeichen am Anfang bzw. Ende; stehen beide auf 0, bleiben die letzten vier sichtbar | ja |
 | `maskChar` | `partialMask` | Maskierungszeichen, genau ein Zeichen; Vorgabe `*` | ja |
 | `expression`, `tables` | `expression` | Ausdruck und Tabellen (unten) | ja |
-| `maxDays` | `dateShift` | höchste Verschiebung in Tagen, 1 bis 36 500; Vorgabe 400. Nachträglich geändert, lassen sich ältere Pseudodateien nicht mehr zurückführen (Kapitel 5) | ja |
+| `maxDays` | `dateShift` | höchste Verschiebung in Tagen, 1 bis 36 500; Vorgabe 400. Für bestehende Tabellen gilt weiterhin der beim ersten Lauf festgehaltene Versatz (Kapitel 5) | ja |
 | `formats` | `dateShift`, `dateRange`, `dateGeneralize` | eigene Datumsformate, etwa `["MM/dd/yyyy"]`; gesetzt **ersetzen** sie die eingebauten (seit 1.14.0, vorher ergänzten sie sie). Amerikanische Daten gibt es nur noch auf diesem Weg | ja, Block „Eigene Datumsformate“ |
 | `keepDates` | `dateShift` | Platzhalterdaten, die unverändert bleiben, als JJJJ-MM-TT; Vorgabe `0001-01-01`, `1900-01-01`, `9999-12-31`, eine leere Liste schaltet das ab | nein |
 | `country` | `iban`, `bic` | Ländercode für Originale ohne erkennbaren Ländercode; Vorgabe `DE` | ja, Block „Land“ |
@@ -1411,8 +1395,8 @@ Fließtext vorkommen kann:
    Generatorauswahl erscheint er mit dem Zusatz „— aus der
    Erweiterungsdatei", damit erkennbar bleibt, dass er nicht im Profil
    selbst steht. Trägt die Erweiterungsdatei zusätzlich eine passende
-   `fieldRules`-Regel ein (siehe unten), schlägt `init` bzw. „Muster
-   erkennen…" diesen Generator für ein so benanntes Feld von selbst vor.
+   `fieldRules`-Regel ein (siehe unten), schlägt `init` bzw. »Felder
+   automatisch erkennen…« diesen Generator für ein so benanntes Feld von selbst vor.
 4. **Freitext zuweisen:** Ein Feld wie `Bemerkung`, das denselben Inventarnummern
    auch im Fließtext enthalten kann, auf „Freitext durchsuchen" stellen. Die
    Textregel `assetTag` aus der Erweiterungsdatei wirkt dort automatisch
@@ -1446,10 +1430,10 @@ oder den Sonderwert `scanText` für ein Feld, das als Freitext durchsucht
 werden soll. Die erste passende Regel gewinnt, die Reihenfolge in der Datei
 entscheidet.
 
-### Der Knopf »Muster erkennen…«
+### Der Knopf »Felder automatisch erkennen…«
 
-Neben der Feldliste im Hauptfenster steht die Schaltfläche **»Muster
-erkennen…«**. Sie öffnet einen Dialog, der für jedes noch offene Feld in
+Neben der Feldliste im Hauptfenster steht die Schaltfläche **»Felder automatisch
+erkennen…«** (vormals »Muster erkennen…«). Sie öffnet einen Dialog, der für jedes noch offene Feld in
 zwei Stufen nach einem Vorschlag sucht: zuerst, ob die tatsächlichen
 Beispielwerte vollständig auf ein bekanntes Muster passen — die
 eingebauten Standardmuster **und** alle Muster aus der Erweiterungsdatei

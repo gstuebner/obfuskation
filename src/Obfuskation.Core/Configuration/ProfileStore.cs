@@ -85,12 +85,71 @@ public static class ProfileStore
 
             using var document = JsonDocument.Parse(bytes, ClassifyOptions);
             profile.UnknownProperties = FindUnknownProperties(document.RootElement, typeof(Profile));
+            CollectDuplicateTableNames(document.RootElement, profile.Generators);
             return profile;
         }
         catch (JsonException ex)
         {
             throw new ConfigurationException($"Konfigurationsdatei ist kein gültiges JSON: {path}", ex);
         }
+    }
+
+    /// <summary>
+    /// Prueft im rohen JSON unter <c>generators.&lt;key&gt;.tables</c> auf
+    /// Tabellennamen, die sich nur in Gross-/Kleinschreibung unterscheiden:
+    /// <see cref="GeneratorSettings.Tables"/> traegt einen Woerterbuchvergleicher
+    /// ohne Gross-/Kleinschreibung, sodass System.Text.Json beim Einlesen den
+    /// zweiten Eintrag still ueber den ersten schreibt (Befund B8).
+    /// </summary>
+    internal static void CollectDuplicateTableNames(
+        JsonElement root, Dictionary<string, GeneratorSettings> generators)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return;
+
+        if (!TryGetPropertyCaseInsensitive(root, "generators", out var genObject)
+            || genObject.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (var genProp in genObject.EnumerateObject())
+        {
+            if (genProp.Value.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyCaseInsensitive(genProp.Value, "tables", out var tablesElement)
+                || tablesElement.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string>? duplicates = null;
+            foreach (var tableProp in tablesElement.EnumerateObject())
+            {
+                if (!seen.Add(tableProp.Name))
+                {
+                    duplicates ??= new List<string>();
+                    duplicates.Add(tableProp.Name);
+                }
+            }
+
+            if (duplicates is not null && generators.TryGetValue(genProp.Name, out var settings))
+                settings.DuplicateTableNames = duplicates;
+        }
+    }
+
+    private static bool TryGetPropertyCaseInsensitive(JsonElement obj, string name, out JsonElement value)
+    {
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
     }
 
     /// <summary>
@@ -274,7 +333,7 @@ public static class ProfileStore
     /// Hand kommentierte Erweiterungsdatei hier nicht faelschlich als
     /// <see cref="JsonFileKind.Unreadable"/> durchfaellt.
     /// </summary>
-    private static readonly JsonDocumentOptions ClassifyOptions = new()
+    internal static readonly JsonDocumentOptions ClassifyOptions = new()
     {
         CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,

@@ -60,4 +60,10 @@ public interface IExpandableGenerator
     /// <param name="attempt">Laufende Nummer des Erweiterungsversuchs, ab 0.</param>
     /// <returns>Ein zusammengesetzter Wert, oder <c>null</c>, wenn es keine Erweiterung gibt.</returns>
     string? GenerateExpanded(ReadOnlySpan<byte> seed, string original, int attempt);
+
+    /// <summary>
+    /// Erweiterter Versuch mit festgelegtem Spaltendatumsformat (Befund A8).
+    /// </summary>
+    string? GenerateExpanded(ReadOnlySpan<byte> seed, string original, int attempt, string? dateFormat)
+        => GenerateExpanded(seed, original, attempt);
 }

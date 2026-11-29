@@ -44,6 +44,13 @@ public static class ProfileScaffolder
         string profileName, IEnumerable<string> sampleFilePaths, string? description = null,
         ExtensionLibrary? extensions = null)
     {
+        if (!PathHelper.IsUsableProfileName(profileName))
+        {
+            throw new ConfigurationException(
+                $"'{profileName}' ergibt keinen brauchbaren Profilnamen. Bitte mindestens ein " +
+                "gewoehnliches Zeichen verwenden.");
+        }
+
         extensions ??= ExtensionLibrary.Load();
 
         var profile = new Profile

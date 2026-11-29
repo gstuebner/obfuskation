@@ -122,8 +122,9 @@ Command BuildInitCommand()
         // --config gewinnt immer, wenn ausdruecklich angegeben; sonst
         // entscheidet --central zwischen zentralem Ordner und der bisherigen
         // Vorgabe im aktuellen Verzeichnis.
-        var target = explicitTarget
-            ?? (central ? PathHelper.DefaultProfilePath(profileName) : ProfileStore.DefaultFileName);
+        var target = explicitTarget is not null
+            ? PathHelper.ExpandHome(explicitTarget)
+            : (central ? PathHelper.DefaultProfilePath(profileName) : ProfileStore.DefaultFileName);
         var fullTarget = Path.GetFullPath(target);
 
         if (File.Exists(target) && !force)

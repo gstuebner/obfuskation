@@ -48,7 +48,7 @@ public sealed class FieldRuleViewModel : ObservableObject
         if (!analysis.IsFromDefault)
         {
             _generator = analysis.Generator;
-            _rule = FindRule(analysis.FieldName);
+            _rule = FindWinningExactRule(analysis);
         }
     }
 
@@ -214,15 +214,32 @@ public sealed class FieldRuleViewModel : ObservableObject
            && ProfileValidator.OptionBelongsTo(option, BaseType);
 
     /// <summary>
-    /// Die Einstellungen des aktuellen Generators, sofern er schon einen
-    /// eigenen Namensraum im Profil hat. Bei einem noch unveraenderten
-    /// eingebauten Generator gibt es keine -- die Optionsgetter liefern dann
-    /// ihre Vorgabe.
+    /// Die Einstellungen des aktuellen Generators im Profil selbst, falls vorhanden --
+    /// Massstab fuer die Verwendungszaehlung und Aenderungspruefung in diesem Profil.
     /// </summary>
     private GeneratorSettings? CurrentSettings
         => _generator is not null && _profile.Generators.TryGetValue(_generator, out var settings)
             ? settings
             : null;
+
+    /// <summary>
+    /// Die wirksamen Einstellungen des aktuellen Generators -- zuerst im Profil,
+    /// sonst in der Erweiterungsdatei -- damit die Optionsanzeige auch bei
+    /// Erweiterungs-Generatoren die hinterlegten Werte zeigt (Befund A4).
+    /// </summary>
+    private GeneratorSettings? EffectiveSettings
+    {
+        get
+        {
+            if (_generator is null)
+                return null;
+            if (_profile.Generators.TryGetValue(_generator, out var profileSettings))
+                return profileSettings;
+            if (_extensions.Generators.TryGetValue(_generator, out var extensionSettings))
+                return extensionSettings;
+            return null;
+        }
+    }
 
     /// <summary>
     /// Ob die Kennzeichnung (das Praefix) angezeigt werden soll: nur bei
@@ -243,7 +260,7 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// </summary>
     public string? Prefix
     {
-        get => CurrentSettings?.Prefix;
+        get => EffectiveSettings?.Prefix;
         set => SetPrefix(string.IsNullOrWhiteSpace(value) ? null : value);
     }
 
@@ -253,7 +270,7 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// <summary>Eigener Platzhalter fuer <c>redact</c>. Ohne Angabe gilt die Profilvorgabe.</summary>
     public string? Placeholder
     {
-        get => CurrentSettings?.Placeholder;
+        get => EffectiveSettings?.Placeholder;
         set => SetOption(s => s.Placeholder = string.IsNullOrWhiteSpace(value) ? null : value);
     }
 
@@ -263,14 +280,14 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// <summary>Untere Grenze des Zeitraums, ISO-Datum. Ohne Angabe gilt das Kalenderjahr des Originals.</summary>
     public string? From
     {
-        get => CurrentSettings?.From;
+        get => EffectiveSettings?.From;
         set => SetOption(s => s.From = string.IsNullOrWhiteSpace(value) ? null : value);
     }
 
     /// <summary>Obere Grenze des Zeitraums, ISO-Datum.</summary>
     public string? To
     {
-        get => CurrentSettings?.To;
+        get => EffectiveSettings?.To;
         set => SetOption(s => s.To = string.IsNullOrWhiteSpace(value) ? null : value);
     }
 
@@ -280,7 +297,7 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// <summary>Die Rundungsstufe fuer <c>dateGeneralize</c>, als Listeneintrag. Ohne Angabe "month".</summary>
     public GranularityOption SelectedGranularity
     {
-        get => GranularityOption.For(CurrentSettings?.Granularity);
+        get => GranularityOption.For(EffectiveSettings?.Granularity);
         // Wie beim Maskenzeichen: "month" ist die Vorgabe und wird nicht als
         // gesetzter Wert zurueckgeschrieben.
         set => SetOption(s => s.Granularity =
@@ -293,7 +310,7 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// <summary>Die Zeichenmaske. Ohne Angabe wird sie aus dem Original abgeleitet.</summary>
     public string? Pattern
     {
-        get => CurrentSettings?.Pattern;
+        get => EffectiveSettings?.Pattern;
         set => SetOption(s => s.Pattern = string.IsNullOrEmpty(value) ? null : value);
     }
 
@@ -306,7 +323,7 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// </summary>
     public string ValuesText
     {
-        get => CurrentSettings?.Values is { } values ? string.Join('\n', values) : "";
+        get => EffectiveSettings?.Values is { } values ? string.Join('\n', values) : "";
         set => SetOption(s => s.Values = SplitValues(value));
     }
 
@@ -316,7 +333,7 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// <summary>Anzahl der am Anfang sichtbar bleibenden Zeichen.</summary>
     public int KeepFirst
     {
-        get => CurrentSettings?.KeepFirst ?? 0;
+        get => EffectiveSettings?.KeepFirst ?? 0;
         set => SetOption(s => s.KeepFirst = value);
     }
 
@@ -329,14 +346,14 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// </summary>
     public int KeepLast
     {
-        get => CurrentSettings?.KeepLast ?? 0;
+        get => EffectiveSettings?.KeepLast ?? 0;
         set => SetOption(s => s.KeepLast = value);
     }
 
     /// <summary>Maskierungszeichen, genau ein Zeichen. Ohne Angabe '*'.</summary>
     public string MaskChar
     {
-        get => CurrentSettings?.MaskChar ?? "*";
+        get => EffectiveSettings?.MaskChar ?? "*";
         // Der angezeigte Stern ist die Vorgabe, kein gesetzter Wert. Er wird
         // deshalb wieder auf "nicht gesetzt" zurueckgefuehrt -- sonst schriebe
         // schon das blosse Anzeigen ihn als echte Einstellung ins Profil.
@@ -482,8 +499,24 @@ public sealed class FieldRuleViewModel : ObservableObject
     /// <summary>
     /// Der Eintrag, den <see cref="EnsureNamespace"/> anlegen wuerde -- als
     /// Vergleichsmassstab dafuer, ob eine Option ueberhaupt etwas aendert.
+    /// Bei einem Erweiterungs-Generator werden dessen Einstellungen geklont
+    /// und der echte Basistyp uebernommen, statt den Erweiterungsnamen als
+    /// <c>Type</c> zu setzen (Befund A4).
     /// </summary>
-    private GeneratorSettings NeuerNamensraum() => new() { Type = _generator ?? "token" };
+    private GeneratorSettings NeuerNamensraum()
+    {
+        var baseType = BaseType ?? "token";
+        if (_generator is not null
+            && !_profile.Generators.ContainsKey(_generator)
+            && _extensions.Generators.TryGetValue(_generator, out var ext))
+        {
+            var kopie = Kopie(ext);
+            kopie.Type = baseType;
+            return kopie;
+        }
+
+        return new GeneratorSettings { Type = baseType };
+    }
 
     private static GeneratorSettings Kopie(GeneratorSettings settings)
         => JsonSerializer.Deserialize<GeneratorSettings>(JsonSerializer.Serialize(settings))!;
@@ -495,7 +528,7 @@ public sealed class FieldRuleViewModel : ObservableObject
         if (_generator is not null && _profile.Generators.TryGetValue(_generator, out var eigene))
             return eigene;
 
-        var key = ProfileScaffolder.ToGeneratorKey(FieldName);
+        var key = AllocateNamespaceKey();
         var settings = NeuerNamensraum();
         _profile.Generators[key] = settings;
 
@@ -504,6 +537,25 @@ public sealed class FieldRuleViewModel : ObservableObject
         Generator = key;
         return settings;
     }
+
+    private string AllocateNamespaceKey()
+    {
+        var baseKey = ProfileScaffolder.ToGeneratorKey(FieldName);
+        if (string.IsNullOrWhiteSpace(baseKey))
+            baseKey = "feld";
+
+        var candidate = baseKey;
+        var suffix = 2;
+        while (IsKeyTaken(candidate))
+            candidate = $"{baseKey}_{suffix++}";
+
+        return candidate;
+    }
+
+    private bool IsKeyTaken(string key)
+        => Core.Generation.GeneratorRegistry.KnownNames.Contains(key, StringComparer.OrdinalIgnoreCase)
+           || _profile.Generators.ContainsKey(key)
+           || _extensions.Generators.ContainsKey(key);
 
     private static List<string> SplitValues(string text)
         => text.Replace("\r\n", "\n", StringComparison.Ordinal)
@@ -619,14 +671,27 @@ public sealed class FieldRuleViewModel : ObservableObject
 
         // Vorn einfuegen: die erste passende Regel gewinnt, und eine eben vom
         // Anwender getroffene Entscheidung soll eine allgemeinere Regel
-        // uebersteuern, nicht von ihr verdeckt werden.
+        // (regex oder jsonPath) uebersteuern, nicht von ihr verdeckt werden.
+        // Eine eventuell noch dahinter liegende verdeckte Exact-Regel wird
+        // dabei entfernt (Befund A5).
+        _profile.Fields.RemoveAll(rule =>
+            rule.MatchType == FieldMatchType.Exact
+            && string.Equals(rule.Match, FieldName, StringComparison.OrdinalIgnoreCase));
         _profile.Fields.Insert(0, _rule);
     }
 
-    private FieldRule? FindRule(string fieldName)
-        => _profile.Fields.FirstOrDefault(rule =>
-            rule.MatchType == FieldMatchType.Exact
-            && string.Equals(rule.Match, fieldName, StringComparison.OrdinalIgnoreCase));
+    private FieldRule? FindWinningExactRule(FieldAnalysis analysis)
+    {
+        var winning = analysis.Rule ?? new Core.Detection.FieldRuleResolver(_profile).Resolve(analysis.FieldName).Rule;
+        if (winning is { MatchType: FieldMatchType.Exact }
+            && string.Equals(winning.Match, analysis.FieldName, StringComparison.OrdinalIgnoreCase)
+            && _profile.Fields.Contains(winning))
+        {
+            return winning;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Ein Generator, der zum Feldnamen passt. Nutzt denselben

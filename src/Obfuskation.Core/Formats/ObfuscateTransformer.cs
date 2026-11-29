@@ -19,6 +19,9 @@ public sealed class ObfuscateTransformer : IRecordTransformer
     /// <summary>Datumsformat je Feld, aus dem Vorablauf (<see cref="OnFieldValues"/>).</summary>
     private readonly Dictionary<string, string> _dateFormats = new(StringComparer.Ordinal);
 
+    /// <summary>JSON-Pfade von Containern, die per <c>drop</c> oder <c>redact</c> als Ganzes ersetzt werden.</summary>
+    private readonly List<string> _terminatedPrefixes = new();
+
     public ObfuscateTransformer(
         Profile profile,
         FieldRuleResolver resolver,
@@ -41,9 +44,13 @@ public sealed class ObfuscateTransformer : IRecordTransformer
     public void OnFields(IReadOnlyList<FieldOccurrence> fields)
     {
         var unhandled = new List<string>();
+        _terminatedPrefixes.Clear();
 
         foreach (var field in fields)
         {
+            if (FieldRuleResolver.IsUnderPrefix(field.JsonPath, _terminatedPrefixes))
+                continue;
+
             var rule = _resolver.Resolve(field.Name, field.JsonPath);
 
             // Ein namenloser Wert ohne eigene Regel laeuft durch die
@@ -61,6 +68,21 @@ public sealed class ObfuscateTransformer : IRecordTransformer
             // 'error' in der Regel steht — nach 'init' ist das der Normalfall.
             if (rule.Action == FieldAction.Error && !unhandled.Contains(field.Name))
                 unhandled.Add(field.Name);
+
+            // Auf einem JSON-Objekt oder verschachtelten Array koennen nur
+            // Container-Aktionen greifen; pseudonymize/scanText wuerden sonst
+            // still uebersprungen, waehrend die Kindfelder eigene Regeln brauchen (Befund A1).
+            if (field.IsContainer && !rule.IsFromDefault && rule.Action is FieldAction.Pseudonymize or FieldAction.ScanText)
+            {
+                throw new ConfigurationException(
+                    $"Auf dem JSON-Container '{field.Name}' ist '{rule.Action.ToString().ToLowerInvariant()}' " +
+                    "nicht möglich: ein Objekt oder Objekt-Array lässt sich nur unverändert durchlassen " +
+                    "(passthrough), schwärzen (redact) oder entfernen (drop). Kindfelder einzeln regeln " +
+                    "oder per jsonPath ein Blatt auswählen.");
+            }
+
+            if (field.JsonPath is not null && FieldRuleResolver.IsTerminatedContainerRule(rule, field.IsContainer))
+                _terminatedPrefixes.Add(field.JsonPath);
         }
 
         // Der Abbruch erfolgt gesammelt und bevor der erste Wert verarbeitet
@@ -72,6 +94,9 @@ public sealed class ObfuscateTransformer : IRecordTransformer
 
     public bool WantsValues(FieldOccurrence field)
     {
+        if (FieldRuleResolver.IsUnderPrefix(field.JsonPath, _terminatedPrefixes))
+            return false;
+
         var rule = _resolver.Resolve(field.Name, field.JsonPath);
         return rule.Action == FieldAction.Pseudonymize
                && _pseudonymizer.DateFormatsOf(rule.Generator ?? "token") is not null;
@@ -93,6 +118,21 @@ public sealed class ObfuscateTransformer : IRecordTransformer
 
     public bool ShouldDrop(string fieldName, string? jsonPath)
         => _resolver.Resolve(fieldName, jsonPath).Action == FieldAction.Drop;
+
+    public bool TryRedactContainer(string fieldName, string? jsonPath, bool isPrimitiveArray, out string placeholder)
+    {
+        placeholder = "";
+        var rule = _resolver.Resolve(fieldName, jsonPath);
+        if (rule.Action != FieldAction.Redact)
+            return false;
+
+        if (isPrimitiveArray && rule.Rule?.MatchType != FieldMatchType.JsonPath)
+            return false;
+
+        _report.CountHit("redact");
+        placeholder = _profile.Defaults.RedactionPlaceholder;
+        return true;
+    }
 
     public string TransformField(string fieldName, string? jsonPath, string value, string location)
     {
@@ -134,8 +174,11 @@ public sealed class ObfuscateTransformer : IRecordTransformer
             {
                 var generatorName = rule.Generator ?? "token";
                 _report.CountHit(generatorName);
-                var key = jsonPath is null ? fieldName : JsonPathMatcher.Normalize(jsonPath);
-                _dateFormats.TryGetValue(key, out var dateFormat);
+                string? dateFormat = null;
+                if (jsonPath is null)
+                    _dateFormats.TryGetValue(fieldName, out dateFormat);
+                else if (!_dateFormats.TryGetValue(jsonPath, out dateFormat))
+                    _dateFormats.TryGetValue(JsonPathMatcher.Normalize(jsonPath), out dateFormat);
                 return _pseudonymizer.Pseudonymize(generatorName, value, _persist, dateFormat,
                     _preferJsonNumber ? JsonProcessor.IsJsonNumberLiteral : null);
             }

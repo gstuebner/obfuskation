@@ -31,6 +31,13 @@ public sealed class MappingStore : IDisposable
         Path = path;
         _document = document;
         _lock = lockStream;
+        if (_document.DateOffsets is not null)
+        {
+            var normalized = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in _document.DateOffsets)
+                normalized.TryAdd(key, value);
+            _document.DateOffsets = normalized;
+        }
         BuildReverseIndex();
     }
 
@@ -377,7 +384,7 @@ public sealed class MappingStore : IDisposable
     /// </summary>
     public void SetDateOffset(string namespaceName, int days)
     {
-        _document.DateOffsets ??= new Dictionary<string, int>(StringComparer.Ordinal);
+        _document.DateOffsets ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         if (_document.DateOffsets.TryAdd(namespaceName, days))
             _dirty = true;
     }

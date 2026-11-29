@@ -102,6 +102,13 @@ public sealed class ExtensionLibrary
     /// </summary>
     public List<FieldNameRule> FieldRules { get; set; } = [];
 
+    /// <summary>
+    /// Unbekannte Eigenschaften der geladenen Erweiterungsdatei — meist
+    /// Tippfehler wie <c>textRuels</c> oder <c>fieldRuels</c> (Befund B8).
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<UnknownProperty> UnknownProperties { get; set; } = [];
+
     /// <summary>Eine leere Erweiterung, fuer den Fall ohne oder mit abgeschalteter Datei.</summary>
     public static ExtensionLibrary Empty => new();
 
@@ -218,9 +225,14 @@ public sealed class ExtensionLibrary
 
         try
         {
-            using var stream = File.OpenRead(resolved);
-            return JsonSerializer.Deserialize<ExtensionLibrary>(stream, ProfileStore.JsonOptions)
-                   ?? throw new ConfigurationException($"Erweiterungsdatei ist leer: {resolved}");
+            var bytes = File.ReadAllBytes(resolved);
+            var library = JsonSerializer.Deserialize<ExtensionLibrary>(bytes, ProfileStore.JsonOptions)
+                          ?? throw new ConfigurationException($"Erweiterungsdatei ist leer: {resolved}");
+
+            using var document = JsonDocument.Parse(bytes, ProfileStore.ClassifyOptions);
+            library.UnknownProperties = ProfileStore.FindUnknownProperties(document.RootElement, typeof(ExtensionLibrary));
+            ProfileStore.CollectDuplicateTableNames(document.RootElement, library.Generators);
+            return library;
         }
         catch (JsonException ex)
         {
@@ -350,6 +362,7 @@ public sealed class ExtensionLibrary
         var temporary = full + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(this, ProfileStore.JsonOptions));
         File.Move(temporary, full, overwrite: true);
+        UnknownProperties = [];
     }
 
     /// <summary>
@@ -440,6 +453,8 @@ public sealed class ExtensionLibrary
 
         FieldRules.Clear();
         FieldRules.AddRange(other.FieldRules);
+
+        UnknownProperties = other.UnknownProperties;
     }
 
     private static bool IsWritable(string path)

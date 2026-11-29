@@ -25,9 +25,10 @@ public sealed class NewProfileViewModel : ObservableObject
         _targetPath = PathHelper.DefaultProfilePath(_name);
 
         // Existiert die Zieldatei schon, darf "Anlegen" sie nicht stillschweigend
-        // ueberschreiben -- dafuer gibt es "Stattdessen oeffnen". Ohne diese
-        // Sperre wuerde ein Klick auf Anlegen ein bestehendes Regelwerk loeschen.
-        OkCommand = new RelayCommand(Confirm, () => !string.IsNullOrWhiteSpace(_name) && !TargetExists);
+        // ueberschreiben -- dafuer gibt es "Stattdessen oeffnen". Ein Name nur
+        // aus Punkten oder Sonderzeichen darf nicht still als "default" landen
+        // (Befund B7).
+        OkCommand = new RelayCommand(Confirm, () => PathHelper.IsUsableProfileName(_name) && !TargetExists);
         OpenExistingCommand = new RelayCommand(ConfirmOpenExisting);
         CancelCommand = new RelayCommand(() => CloseRequested?.Invoke());
     }
@@ -50,9 +51,13 @@ public sealed class NewProfileViewModel : ObservableObject
                 TargetPath = PathHelper.DefaultProfilePath(_name);
 
             OnPropertyChanged(nameof(MappingStoreHint));
+            OnPropertyChanged(nameof(HasInvalidName));
             OkCommand.RaiseCanExecuteChanged();
         }
     }
+
+    /// <summary>Ob der Name nur aus Sonderzeichen/Punkten besteht und auf "default" zurueckfiele.</summary>
+    public bool HasInvalidName => !string.IsNullOrWhiteSpace(_name) && !PathHelper.IsUsableProfileName(_name);
 
     public string? Description
     {

@@ -2,14 +2,6 @@
 
 [English](README.md) · **Deutsch**
 
-![Status: experimentell](https://img.shields.io/badge/status-experimentell-orange)
-
-> [!WARNING]
-> **Experimentell.** Dieses Projekt ist ein Testfeld für die Arbeit mit
-> verschiedenen KI-Modellen. Es ist benutzbar, aber nicht frei von Fehlern,
-> und die Dokumentation ist unvollständig. Dieser Hinweis entfällt, sobald das
-> Projekt fertig ist.
-
 Tauscht Echtdaten in CSV-, JSON- und Textdateien gegen plausible Pseudodaten aus
 und kann den Austausch wieder rückgängig machen. Gedacht für den Fall, dass
 Beispieldaten an eine KI gegeben werden sollen, die Echtdaten aber das Haus nicht

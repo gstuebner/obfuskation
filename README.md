@@ -2,13 +2,6 @@
 
 **English** · [Deutsch](README.de.md)
 
-![Status: experimental](https://img.shields.io/badge/status-experimental-orange)
-
-> [!WARNING]
-> **Experimental.** This project is a testbed for working with different AI
-> models. It is usable, but not free of bugs, and the documentation is
-> incomplete. This notice will be removed once the project is finished.
-
 Replaces sensitive data in CSV, JSON, and plain text files with plausible pseudonyms and can fully reverse the substitutions. Designed for scenarios where sample data needs to be fed to an AI or LLM, but real data must never leave the organization.
 
 The primary value lies in the return path: the AI's response — generated code, analyses, sample outputs — can be mapped back to real values using `deobfuscate`.
@@ -95,9 +88,9 @@ The window opens on a **start page** with three cards: *clean up text*, *pseudon
 
 **Colour shows what was detected.** Pasted text appears on the left as a review pane: green for what is detected and replaced, orange for what a cleared checkbox deliberately keeps in the clear; the right-hand side carries the same colours on the replacement values. **No colour** means no rule matched it — that text would go out unchanged. Detection covers IBAN, e-mail, BIC and phone numbers; names, addresses, dates of birth, tax IDs and customer numbers it does not see, and no regex catches those reliably. *Edit* switches to an ordinary text box, *Done* switches back.
 
-**Marking what was missed — without a regex.** If something confidential is still sitting there uncoloured, select it and right-click **"»…« immer ersetzen…"** — the entry names the selected value. Or press **Ctrl+M**. The dialog asks three things in plain language: *what* (prefilled from the selection), *how far* (the literal word, or — if it contains digits — "everything of this shape", e.g. `FW123456` becomes "„FW“ + 6 digits" instead of `\bFW\d{6}\b`, with a live match count against the current text), and *where* (this project's profile, or the extension file for every project — the dialog names the target path and warns before it overwrites hand-written comments there with a backup). The file view carries the same dialog as *Always Replace…* next to *Auto-detect Fields…*.
+**Marking what was missed — without a regex.** If something confidential is still sitting there uncoloured, select it and right-click **"»…« immer ersetzen…"** — the entry names the selected value. Or press **Ctrl+M**. The dialog asks three things in plain language: *what* (prefilled from the selection), *how far* (the literal word, or — if it contains digits — "everything of this shape", e.g. `FW123456` becomes "„FW“ + 6 digits" instead of `\bFW\d{6}\b`, with a live match count against the current text), and *where* (this project's profile, or the extension file for every project — the dialog names the target path and warns before it overwrites hand-written comments there with a backup). The file view no longer uses this small dialog: there, *Edit rules…* next to *Auto-detect Fields…* leads straight into the **Rules & Generators** window (see below).
 
-One rule often covers several occurrences at once; for several genuinely different terms in a row, *Apply and continue* keeps the dialog open. A rule you created yourself can be deleted again from the match list via *Remove rule* — pseudonyms already issued stay in the mapping store, so the way back to the real values is never lost. *Edit patterns manually…* still reaches the full rule editor with its test field.
+One rule often covers several occurrences at once; for several genuinely different terms in a row, *Apply and continue* keeps the dialog open. A rule you created yourself can be deleted again from the match list via *Remove rule* — pseudonyms already issued stay in the mapping store, so the way back to the real values is never lost. *Edit patterns manually…* continues into the full rule editor with its test field.
 
 **Layout:** At the top, the opened file with detected format, character encoding, and delimiter, next to it a "Recent ▾" button, shown once the profile already knows other files, to switch between them without the Open dialog. On the left, the fields, each with a status indicator — solid turquoise means *decided*, a red circle means *pending*, and as long as even one is pending, processing will abort. On the right, for a single selected field, up to three sample values from the file first — visible even while the handling is still pending — then the handling of the field, plus a live preview using an actual value (»Max Mustermann → Paul Gerber«) once it's being replaced. At the bottom, the three actions.
 
@@ -105,12 +98,12 @@ Wide tables can be handled in bulk: select several fields at once — Ctrl-click
 
 Accessible via **More**:
 
-- **Substitution Table** — path, record counts per namespace, and file permissions. Displays **no values**, identical to `mapping list`.
-- **House Patterns…** — the extension file's location and, if one exists there, the generators, text rules, and column patterns it contributes to every profile; previously only visible via `obfuskation extensions path` on the command line.
+- **Substitution Table** — path, record counts per namespace, and file permissions; entries can also be revealed and deleted selectively if needed.
+- **Rules & Generators…** — text rules, custom generators, column-name suggestions, and the extension file's location (previously only visible via `obfuskation extensions path` on the command line).
 - **Quick Help** (»Kurzhilfe…«) — short cards covering what the tool is for, what a profile is and why it matters, the path through the program, and the single-text mode, aimed at someone opening the interface for the first time.
 - **About** — the five notices above and the paths in use.
 
-The former **Text Rules** entry is gone from this menu; the same editor (interactive test input included) is still reachable via *Always Replace… → Edit patterns manually…* above.
+The earlier **Text Rules** and **House Patterns…** entries have left this menu; both now live in the single **Rules & Generators** window (its *Text Rules* and *Location* tabs), reachable via the **⚙ Rules & Generators** header button (Ctrl+,), via *Edit rules…* in either view, or — with no profile open — from the start page.
 
 **Light and Dark:** The toggle in the top right cycles through three states — system default (follows operating system setting), dark, light. The preference is remembered in `~/.config/obfuskation/gui.json`. That file only stores convenience settings: selected view, recently opened profiles, window dimensions — **no file contents and no processed data**.
 
@@ -334,15 +327,19 @@ become visible just because a profile referencing them is public.
 
 `obfuskation extensions list` shows the configured generator keys, their
 base type, their text rule names, and the field patterns below — patterns
-included: unlike the mapping table, the extension file holds no real data,
-only the shape of it, so there's nothing to protect by hiding it. It also
-names which of the two locations is in effect. `obfuskation extensions
-path` prints that location, or both checked locations if neither holds a
-file. `--no-extensions` runs without the extension file, for
-troubleshooting or to reproduce a result independent of the local
-machine's configuration. In the GUI, extension-sourced generators appear
+included. Unlike the mapping table, the extension file normally holds no real
+data, only the shape of it. One exception are literal "Exact value" rules
+(*Always Replace…*): they store the real value itself as a search pattern in the
+profile or extension file. If you create such rules, protect that file just like
+the mapping table. `obfuskation extensions list` also names which of the two
+locations is in effect. `obfuskation extensions path` prints that location, or
+both checked locations if neither holds a file. `--no-extensions` runs without
+the extension file, for troubleshooting or to reproduce a result independent of
+the local machine's configuration. In the GUI, extension-sourced generators appear
 in the generator dropdown alongside the profile's own, marked with their
-origin; they are read-only there in this release — edit the file directly.
+origin, and extension rules, generators, and column patterns can be edited
+directly in **Rules & Generators** as long as the file and its folder are
+writable.
 
 An `obfuskation.json` that turns out to look like a profile (`profileName`
 or `fields` present) is skipped at that location and the next one is

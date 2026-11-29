@@ -138,23 +138,37 @@ public sealed class ScanTransformer : IRecordTransformer
 
         // Ein Wert, der selbst ein vergebenes Pseudonym ist, ist geprueft in
         // Ordnung — auch wenn er zufaellig mit einem Klartext zusammenfaellt
-        // oder auf ein Muster passt.
-        if (_knownPseudonyms.Contains(value))
+        // oder auf ein Muster passt. Rand-Leerraum gehoert nicht zum Schluessel
+        // (Befund A6 / C6).
+        if (_knownPseudonyms.Contains(value) || _knownPseudonyms.Contains(value.Trim()))
             return;
 
         // Der harte Befund zuerst: ein Wert, der als Klartext in der Tabelle steht.
-        var reportedAsPlaintext = false;
+        // Genaue Spannen merken, damit eine anschliessende Musterpruefung an
+        // derselben Stelle nicht doppelt meldet, echte Muster weiter hinten in
+        // derselben Zeile aber weiterhin findet (Befund A6).
+        List<(int Start, int End)>? reportedSpans = null;
         if (_plaintextFinder is not null)
         {
-            // Je Muster: ob es irgendwo vorkommt, und ob einmal als ganzes Wort.
-            var found = new SortedDictionary<int, bool>();
+            // Je Muster: ob einmal als ganzes Wort und saemtliche Trefferspannen.
+            var found = new SortedDictionary<int, (bool WholeWord, List<(int Start, int End, bool Whole)> Spans)>();
             foreach (var (start, length, pattern) in _plaintextFinder.FindAll(value.ToLowerInvariant()))
             {
                 var whole = Detection.AhoCorasick.HasWordBoundaries(value, start, length);
-                found[pattern] = whole || found.GetValueOrDefault(pattern);
+                if (!found.TryGetValue(pattern, out var entry))
+                {
+                    entry = (whole, new List<(int, int, bool)>());
+                    found[pattern] = entry;
+                }
+                else if (whole && !entry.WholeWord)
+                {
+                    entry = (true, entry.Spans);
+                    found[pattern] = entry;
+                }
+                entry.Spans.Add((start, start + length, whole));
             }
 
-            foreach (var (pattern, wholeWord) in found)
+            foreach (var (pattern, (wholeWord, spans)) in found)
             {
                 foreach (var (namespaceName, wordLike) in _namespacesByPlaintext[pattern])
                 {
@@ -163,19 +177,25 @@ public sealed class ScanTransformer : IRecordTransformer
 
                     _report.Findings.Add(new ReportFinding(namespaceName, location, "echtwertAusTabelle"));
                     _report.CountHit("fund:echtwert");
-                    reportedAsPlaintext = true;
+
+                    reportedSpans ??= new List<(int, int)>();
+                    foreach (var (spanStart, spanEnd, whole) in spans)
+                    {
+                        if (!wordLike || whole)
+                            reportedSpans.Add((spanStart, spanEnd));
+                    }
                 }
             }
         }
 
-        // Musterverdacht ist die schwaechere Aussage und waere neben einem
-        // belegten Echtwert nur Doppelmeldung.
-        if (reportedAsPlaintext)
-            return;
-
         foreach (var match in _textEngine.FindMatches(value, _profile.TextRules))
         {
             if (_knownPseudonyms.Contains(match.Value))
+                continue;
+
+            // Musterverdacht ist die schwaechere Aussage und waere an derselben
+            // Stelle neben einem belegten Echtwert nur Doppelmeldung.
+            if (reportedSpans is not null && reportedSpans.Any(span => span.Start < match.End && match.Start < span.End))
                 continue;
 
             _report.Findings.Add(new ReportFinding(match.Rule.Name, location, "musterTreffer"));

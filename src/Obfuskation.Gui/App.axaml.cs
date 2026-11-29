@@ -58,17 +58,26 @@ public partial class App : Application
             // vor diesem zweiten Aufruf gesetzt sein, sonst haengt sich die
             // Rueckfrage in einer Schleife auf.
             var closeConfirmed = false;
+            var closingInProgress = false;
 
             window.Closing += (_, e) =>
             {
-                settings.WindowWidth = window.Width;
-                settings.WindowHeight = window.Height;
+                if (window.WindowState == Avalonia.Controls.WindowState.Normal)
+                {
+                    settings.WindowWidth = window.Width;
+                    settings.WindowHeight = window.Height;
+                }
                 settings.Save();
 
                 if (closeConfirmed)
                     return;
 
                 e.Cancel = true;
+
+                if (closingInProgress)
+                    return;
+
+                closingInProgress = true;
 
                 // Bewusst ueber den Dispatcher statt direkt: ohne ungespeicherte
                 // Aenderungen liefert EnsureChangesHandledAsync sofort, ohne je
@@ -78,11 +87,18 @@ public partial class App : Application
                 // die Rueckfrage erst, wenn dieser Aufruf abgeschlossen ist.
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    if (!await viewModel.EnsureChangesHandledAsync())
-                        return;
+                    try
+                    {
+                        if (!await viewModel.EnsureChangesHandledAsync())
+                            return;
 
-                    closeConfirmed = true;
-                    window.Close();
+                        closeConfirmed = true;
+                        window.Close();
+                    }
+                    finally
+                    {
+                        closingInProgress = false;
+                    }
                 });
             };
 

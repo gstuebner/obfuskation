@@ -75,11 +75,12 @@ public sealed class JsonProcessor
             return content;
 
         // Erst die Struktur einsammeln, damit der Abbruch bei unbehandelten
-        // Feldern faellt, bevor irgendetwas veraendert wurde. Gesammelt wird
-        // je Pfad (mit [*] statt konkreter Indizes), damit Regeln mit
-        // matchType jsonPath schon hier greifen (Befund B1).
+        // Feldern faellt, bevor irgendetwas veraendert wurde. Bestehen Regeln
+        // mit konkreten Indizes ($.kunden[0].name), bleiben die Indizes auch
+        // in der Vorpruefung und Datumsformat-Sammlung erhalten (Befund A7).
+        var preserveConcreteIndices = HasConcreteIndexRules(_profile);
         var fields = new List<FieldOccurrence>();
-        CollectFields(root, "$", null, fields, new HashSet<(string, string?)>());
+        CollectFields(root, "$", null, fields, new Dictionary<(string, string?), int>(), preserveConcreteIndices);
         transformer.OnFields(fields);
 
         // Vorablauf: Felder, deren Werte der Transformer als Ganzes sehen
@@ -88,7 +89,7 @@ public sealed class JsonProcessor
         if (wanted.Count > 0)
         {
             var values = wanted.Keys.ToDictionary(key => key, _ => new List<string>(), StringComparer.Ordinal);
-            CollectValues(root, "$", null, values);
+            CollectValues(root, "$", null, values, preserveConcreteIndices);
             foreach (var (key, field) in wanted)
                 transformer.OnFieldValues(field, values[key]);
         }
@@ -122,18 +123,23 @@ public sealed class JsonProcessor
         }
     }
 
+    /// <summary>Ob im Profil mindestens eine Pfadregel einen konkreten Feldindex nennt.</summary>
+    public static bool HasConcreteIndexRules(Profile profile)
+        => profile.Fields.Any(r => r.MatchType == FieldMatchType.JsonPath && JsonPathMatcher.HasConcreteIndex(r.Match));
+
     /// <summary>
     /// Die Felder einer JSON-Datei je Pfad, wie <see cref="Process"/> sie dem
     /// Transformer meldet -- fuer <see cref="ObfuscationEngine.Analyze"/>, damit
     /// Feldliste und Lauf dasselbe zeigen (Befund B1).
     /// </summary>
-    public static IReadOnlyList<FieldOccurrence> ListFields(byte[] content, string? encoding)
+    public static IReadOnlyList<FieldOccurrence> ListFields(
+        byte[] content, string? encoding, bool preserveConcreteIndices = false)
     {
         TextFormatDetector.Detect(content, encoding, ",", out var text);
         var root = Parse(text);
         var fields = new List<FieldOccurrence>();
         if (root is not null)
-            CollectFields(root, "$", null, fields, new HashSet<(string, string?)>());
+            CollectFields(root, "$", null, fields, new Dictionary<(string, string?), int>(), preserveConcreteIndices);
         return fields;
     }
 
@@ -166,22 +172,27 @@ public sealed class JsonProcessor
     /// Feld als Wert) und Blaetter, dazu namenlose Blaetter (Befund A7).
     /// </summary>
     private static void CollectFields(
-        JsonNode? node, string path, string? fieldName, List<FieldOccurrence> fields, HashSet<(string, string?)> seen)
+        JsonNode? node, string path, string? fieldName, List<FieldOccurrence> fields,
+        Dictionary<(string, string?), int> indexByKey, bool preserveConcreteIndices)
     {
+        string PathKey(string p) => preserveConcreteIndices ? p : JsonPathMatcher.Normalize(p);
+
         switch (node)
         {
             case JsonObject obj:
                 foreach (var (name, child) in obj)
                 {
                     var childPath = path + "." + name;
-                    Add(new FieldOccurrence(name, JsonPathMatcher.Normalize(childPath)));
-                    CollectFields(child, childPath, name, fields, seen);
+                    var isContainer = child is JsonObject
+                                      || (child is JsonArray arr && HasNestedContainer(arr));
+                    Add(new FieldOccurrence(name, PathKey(childPath), IsContainer: isContainer));
+                    CollectFields(child, childPath, name, fields, indexByKey, preserveConcreteIndices);
                 }
                 break;
 
             case JsonArray array:
                 for (var index = 0; index < array.Count; index++)
-                    CollectFields(array[index], $"{path}[{index}]", fieldName, fields, seen);
+                    CollectFields(array[index], $"{path}[{index}]", fieldName, fields, indexByKey, preserveConcreteIndices);
                 break;
 
             case JsonValue value:
@@ -189,36 +200,50 @@ public sealed class JsonProcessor
                 if (value.GetValue<JsonElement>().ValueKind is not (JsonValueKind.String or JsonValueKind.Number))
                     break;
 
-                var normalized = JsonPathMatcher.Normalize(path);
+                var pathKey = PathKey(path);
                 Add(fieldName is null
-                    ? new FieldOccurrence(normalized, normalized, IsNameless: true)
-                    : new FieldOccurrence(fieldName, normalized));
+                    ? new FieldOccurrence(pathKey, pathKey, IsNameless: true)
+                    : new FieldOccurrence(fieldName, pathKey));
                 break;
         }
 
         void Add(FieldOccurrence field)
         {
-            if (seen.Add((field.Name, field.JsonPath)))
+            var key = (field.Name, field.JsonPath);
+            if (!indexByKey.TryGetValue(key, out var existingIndex))
+            {
+                indexByKey[key] = fields.Count;
                 fields.Add(field);
+            }
+            else if (field.IsContainer && !fields[existingIndex].IsContainer)
+            {
+                fields[existingIndex] = fields[existingIndex] with { IsContainer = true };
+            }
         }
     }
 
-    private static void CollectValues(JsonNode? node, string path, string? fieldName, Dictionary<string, List<string>> values)
+    private static bool HasNestedContainer(JsonArray array)
+        => array.Any(item => item is JsonObject or JsonArray);
+
+    private static void CollectValues(
+        JsonNode? node, string path, string? fieldName, Dictionary<string, List<string>> values,
+        bool preserveConcreteIndices)
     {
         switch (node)
         {
             case JsonObject obj:
                 foreach (var (name, child) in obj)
-                    CollectValues(child, path + "." + name, name, values);
+                    CollectValues(child, path + "." + name, name, values, preserveConcreteIndices);
                 break;
 
             case JsonArray array:
                 for (var index = 0; index < array.Count; index++)
-                    CollectValues(array[index], $"{path}[{index}]", fieldName, values);
+                    CollectValues(array[index], $"{path}[{index}]", fieldName, values, preserveConcreteIndices);
                 break;
 
             case JsonValue value:
-                if (!values.TryGetValue(JsonPathMatcher.Normalize(path), out var list))
+                var pathKey = preserveConcreteIndices ? path : JsonPathMatcher.Normalize(path);
+                if (!values.TryGetValue(pathKey, out var list))
                     break;
                 var element = value.GetValue<JsonElement>();
                 if (element.ValueKind == JsonValueKind.String)
@@ -249,6 +274,16 @@ public sealed class JsonProcessor
                     {
                         report.CountHit("drop:" + name);
                         continue;
+                    }
+
+                    if (child is JsonObject or JsonArray)
+                    {
+                        var isLeafArray = child is JsonArray arr && !HasNestedContainer(arr);
+                        if (transformer.TryRedactContainer(name, childPath, isLeafArray, out var placeholder))
+                        {
+                            replacement[name] = JsonValue.Create(placeholder);
+                            continue;
+                        }
                     }
 
                     var count = rowCount;

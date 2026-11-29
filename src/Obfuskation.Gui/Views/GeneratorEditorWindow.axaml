@@ -229,7 +229,7 @@
           <TextBox Text="{Binding FormatsText}" Classes="mono" AcceptsReturn="True"
                    MinHeight="60" TextWrapping="Wrap" PlaceholderText="z. B. dd.MM.yy"/>
           <TextBlock Classes="muted small" TextWrapping="Wrap"
-                     Text="{Binding BuiltInFormatsText, StringFormat='Werden vor den eingebauten Formaten geprüft. Schreibweise: dd Tag, MM Monat, yyyy Jahr, yy zweistellig, HH:mm Uhrzeit. Eingebaut: {0}'}"/>
+                     Text="{Binding BuiltInFormatsText, StringFormat='Ersetzen die eingebauten Formate vollständig (leer lassen für die Vorgabe). Schreibweise: dd Tag, MM Monat, yyyy Jahr, yy zweistellig, HH:mm Uhrzeit. Eingebaut: {0}'}"/>
         </StackPanel>
 
         <!-- Maske (pattern) -->

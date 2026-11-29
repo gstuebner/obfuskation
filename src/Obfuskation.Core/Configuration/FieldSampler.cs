@@ -38,7 +38,7 @@ public static class FieldSampler
         return format switch
         {
             DataFormat.Csv => SampleCsv(content, settings, maxPerField),
-            DataFormat.Json => SampleJson(content, maxPerField),
+            DataFormat.Json => SampleJson(content, settings, maxPerField),
             // Unstrukturierter Text hat keine Felder, wie in FieldInspector.InspectText.
             _ => Empty(),
         };
@@ -137,13 +137,15 @@ public static class FieldSampler
         string[] names, Dictionary<string, List<string>> result, int maxPerField)
         => names.All(name => result.TryGetValue(name, out var values) && values.Count >= maxPerField);
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>> SampleJson(byte[] content, int maxPerField)
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> SampleJson(
+        byte[] content, InputSettings settings, int maxPerField)
     {
         var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
-            using var document = JsonDocument.Parse(content, new JsonDocumentOptions
+            TextFormatDetector.Detect(content, settings.Encoding, ",", out var text);
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions
             {
                 AllowTrailingCommas = true,
                 CommentHandling = JsonCommentHandling.Skip,
@@ -151,7 +153,7 @@ public static class FieldSampler
 
             Collect(document.RootElement, result, maxPerField);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ConfigurationException)
         {
             // Es ist nur eine Vorschau: ungueltiges JSON liefert eben ein
             // leeres Ergebnis, statt die Oberflaeche zu stoeren. Ein echter

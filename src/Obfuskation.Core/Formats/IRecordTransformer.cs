@@ -14,7 +14,8 @@ namespace Obfuskation.Core.Formats;
 /// <see cref="JsonPathMatcher.Normalize"/>), bei CSV <c>null</c>.
 /// </param>
 /// <param name="IsNameless">Ob der Wert keinen umgebenden Eigenschaftsnamen hat.</param>
-public sealed record FieldOccurrence(string Name, string? JsonPath, bool IsNameless = false)
+/// <param name="IsContainer">Ob der Wert ein JSON-Objekt oder ein verschachteltes Array ist.</param>
+public sealed record FieldOccurrence(string Name, string? JsonPath, bool IsNameless = false, bool IsContainer = false)
 {
     /// <summary>Schluessel fuer Zuordnungen je Feld: der Pfad, sonst der Name.</summary>
     public string Key => JsonPath ?? Name;
@@ -48,6 +49,18 @@ public interface IRecordTransformer
 
     /// <summary>Ob das Feld ganz aus der Ausgabe entfernt wird.</summary>
     bool ShouldDrop(string fieldName, string? jsonPath);
+
+    /// <summary>
+    /// Prueft bei einem JSON-Container (Objekt oder Array), ob er geschwaerzt
+    /// (<c>redact</c>) werden soll (Befund A1). Bei einem reinen Werte-Array greift
+    /// eine namensbezogene Regel elementweise statt fuer das Array als Ganzes;
+    /// eine <c>jsonPath</c>-Regel auf das Array selbst schwaerzt das Array.
+    /// </summary>
+    bool TryRedactContainer(string fieldName, string? jsonPath, bool isPrimitiveArray, out string placeholder)
+    {
+        placeholder = "";
+        return false;
+    }
 
     /// <summary>Verarbeitet einen Feldwert.</summary>
     /// <param name="location">Fundstelle fuer Meldungen, etwa <c>Zeile 42</c>.</param>

@@ -93,12 +93,23 @@ public sealed class DateShiftGenerator : IPseudonymGenerator, IDateFormatGenerat
     }
 
     /// <summary>
-    /// Setzt die profilweite Verschiebung. Wird vom Registry-Aufbau aus dem
-    /// Salt abgeleitet, damit sie ueber alle Laeufe hinweg gleich bleibt.
+    /// Setzt die Verschiebung fuer den eingebauten Namensraum <c>dateShift</c>.
     /// </summary>
-    public void SetOffsetFrom(SeedDeriver deriver)
+    public void SetOffsetFrom(SeedDeriver deriver) => SetOffsetFrom(deriver, Name);
+
+    /// <summary>
+    /// Setzt die Verschiebung eines <c>dateShift</c>-Namensraums aus dem Salt,
+    /// damit sie ueber alle Laeufe desselben Profils konstant bleibt. Fuer den
+    /// eingebauten Standardnamen gilt der bisherige Schluessel <c>dateShift</c>,
+    /// jeder eigene Namensraum bekommt einen eigenen Ableitungsschluessel
+    /// (Befund A8).
+    /// </summary>
+    public void SetOffsetFrom(SeedDeriver deriver, string namespaceKey)
     {
-        var constant = deriver.DeriveProfileConstant("dateShift");
+        var derivationKey = string.Equals(namespaceKey, Name, StringComparison.OrdinalIgnoreCase)
+            ? Name
+            : $"{Name}:{namespaceKey.ToLowerInvariant()}";
+        var constant = deriver.DeriveProfileConstant(derivationKey);
         var reader = new SeedReader(constant);
 
         // Gleichverteilt in [-maxDays, +maxDays], aber niemals null: eine

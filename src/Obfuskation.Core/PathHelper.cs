@@ -93,6 +93,16 @@ public static class PathHelper
     }
 
     /// <summary>
+    /// Ob <paramref name="name"/> ein brauchbarer Profilname ist: nicht leer
+    /// und nach <see cref="SanitizeName"/> nicht nur deshalb auf
+    /// <c>"default"</c> zurueckgefallen, weil er ausschliesslich aus
+    /// Sonderzeichen oder Punkten bestand (Befund B7).
+    /// </summary>
+    public static bool IsUsableProfileName(string? name)
+        => !string.IsNullOrWhiteSpace(name)
+           && (SanitizeName(name) != "default" || string.Equals(name.Trim(), "default", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Sucht ab <paramref name="path"/> aufwaerts nach einem <c>.git</c>-Eintrag.
     /// Der Mapping-Store darf nicht in einem Git-Arbeitsverzeichnis liegen.
     /// </summary>

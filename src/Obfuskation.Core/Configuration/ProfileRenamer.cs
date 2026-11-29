@@ -37,8 +37,7 @@ public static class ProfileRenamer
         // brauchbaren Rest faellt sie auf "default" zurueck. Ein bedeutungsloser
         // Name (nur Trennzeichen, nur Punkte) faellt also genau darauf zurueck,
         // ohne dass der Anwender "default" gemeint haette.
-        var sanitized = PathHelper.SanitizeName(newName);
-        if (sanitized == "default" && !string.Equals(newName.Trim(), "default", StringComparison.OrdinalIgnoreCase))
+        if (!PathHelper.IsUsableProfileName(newName))
         {
             throw new ConfigurationException(
                 $"'{newName}' ergibt keinen brauchbaren Dateinamen. Bitte mindestens ein " +

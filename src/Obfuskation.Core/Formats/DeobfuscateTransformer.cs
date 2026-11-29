@@ -115,8 +115,11 @@ public sealed class DeobfuscateTransformer : IRecordTransformer
             case FieldAction.Pseudonymize:
             {
                 var generatorName = rule.Generator ?? "token";
-                var key = jsonPath is null ? fieldName : JsonPathMatcher.Normalize(jsonPath);
-                _dateFormats.TryGetValue(key, out var dateFormat);
+                string? dateFormat = null;
+                if (jsonPath is null)
+                    _dateFormats.TryGetValue(fieldName, out dateFormat);
+                else if (!_dateFormats.TryGetValue(jsonPath, out dateFormat))
+                    _dateFormats.TryGetValue(JsonPathMatcher.Normalize(jsonPath), out dateFormat);
 
                 bool found;
                 string plaintext;

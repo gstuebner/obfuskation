@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml;
 
 namespace Obfuskation.Gui.Views;
 
@@ -31,8 +30,6 @@ public partial class PatternHelpButton : UserControl
     }
 
     public PatternHelpButton() => InitializeComponent();
-
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
     private const string TextVorlage =
         "Ich brauche einen regulären Ausdruck in der .NET-Schreibweise (System.Text.RegularExpressions).\n\n"
@@ -66,14 +63,17 @@ public partial class PatternHelpButton : UserControl
 
             await clipboard.SetTextAsync(IsFieldNameContext ? SpaltennameVorlage : TextVorlage);
 
-            if (CopiedHint is not null)
+            var hint = CopiedHint
+                ?? this.FindControl<TextBlock>("CopiedHint")
+                ?? ((sender as Control)?.Parent as Panel)?.Children.OfType<TextBlock>().FirstOrDefault();
+            if (hint is not null)
             {
-                CopiedHint.IsVisible = true;
+                hint.IsVisible = true;
 
                 // Kurz stehen lassen, dann wieder ausblenden -- die einzige
                 // Rueckmeldung, dass das Kopieren geklappt hat.
                 await Task.Delay(TimeSpan.FromSeconds(2));
-                CopiedHint.IsVisible = false;
+                hint.IsVisible = false;
             }
         }
         catch (Exception)

@@ -203,10 +203,10 @@ public sealed class GeneratorSettings
 
     /// <summary>
     /// Maximaler Betrag der Datumsverschiebung in Tagen (nur <c>dateShift</c>).
-    /// Die tatsaechliche Verschiebung wird daraus und aus dem Salt des
-    /// Projekts abgeleitet -- wer den Wert aendert, aendert damit auch die
-    /// Verschiebung, und frueher erzeugte Pseudodaten lassen sich nicht mehr
-    /// zurueckrechnen (siehe <see cref="Generation.DateShiftGenerator"/>).
+    /// Beim ersten echten Lauf wird der gewählte Versatz in <c>mapping.json</c>
+    /// festgehalten; eine nachträgliche Änderung von <c>maxDays</c> lässt
+    /// diesen bestehenden Versatz unverändert, damit ältere Dateien umkehrbar
+    /// bleiben.
     /// </summary>
     [OmitFromJsonWhen(DefaultMaxDays)]
     public int MaxDays { get; set; } = DefaultMaxDays;
@@ -307,4 +307,12 @@ public sealed class GeneratorSettings
     /// uebernehmen laesst.
     /// </summary>
     public Dictionary<string, List<string>>? Tables { get; set; }
+
+    /// <summary>
+    /// Tabellennamen aus der JSON-Datei, die sich nur in Gross-/Kleinschreibung
+    /// unterscheiden und beim Einlesen ueberschrieben wurden (Befund B8).
+    /// Fuellen <see cref="ProfileStore.Load"/> und <see cref="ExtensionLibrary.Load"/>.
+    /// </summary>
+    [JsonIgnore]
+    public List<string>? DuplicateTableNames { get; set; }
 }

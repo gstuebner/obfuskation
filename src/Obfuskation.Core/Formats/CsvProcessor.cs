@@ -47,10 +47,21 @@ public sealed class CsvProcessor
             return content; // Leere Datei unveraendert durchreichen.
 
         var hasHeader = _profile.Input.HasHeaderRecord;
-        string[] headers = hasHeader
-            ? records[0].Fields
-            // Ohne Kopfzeile werden die Spalten ueber ihre Position benannt.
-            : Enumerable.Range(1, records[0].Fields.Length).Select(PositionName).ToArray();
+        string[] headers;
+        if (hasHeader)
+        {
+            headers = records[0].Fields;
+        }
+        else
+        {
+            // Ohne Kopfzeile werden die Spalten ueber ihre Position benannt --
+            // eine fuehrende Leerzeile darf dabei nicht eine einspaltige
+            // Struktur vortaeuschen (Befund B3).
+            var firstNonBlank = records.FirstOrDefault(r => !r.IsBlank);
+            if (firstNonBlank is null)
+                return content;
+            headers = Enumerable.Range(1, firstNonBlank.Fields.Length).Select(PositionName).ToArray();
+        }
         var data = hasHeader ? records.Skip(1).ToList() : records;
 
         transformer.OnFields(headers.Select(name => new FieldOccurrence(name, null)).ToList());

@@ -37,6 +37,9 @@
 
         <TextBlock Text="{Binding MappingStoreHint}" Classes="muted small" TextWrapping="Wrap"/>
 
+        <TextBlock IsVisible="{Binding HasInvalidName}" Classes="error small" TextWrapping="Wrap"
+                   Text="Dieser Name enthält keine gültigen Zeichen (er würde auf „default“ zurückfallen). Bitte mindestens einen Buchstaben oder eine Ziffer verwenden."/>
+
         <Border Classes="card card-raised" IsVisible="{Binding TargetExists}">
           <StackPanel Spacing="8">
             <TextBlock Text="Es gibt bereits ein Profil an diesem Ort." Classes="warning" FontWeight="SemiBold"/>

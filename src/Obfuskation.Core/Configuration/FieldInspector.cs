@@ -93,14 +93,14 @@ public static class FieldInspector
 
     private static InspectedFile InspectJson(byte[] content, InputSettings settings)
     {
-        var detected = TextFormatDetector.Detect(content, settings.Encoding, ",");
+        var detected = TextFormatDetector.Detect(content, settings.Encoding, ",", out var text);
 
         var names = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
-            using var document = JsonDocument.Parse(content, new JsonDocumentOptions
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions
             {
                 AllowTrailingCommas = true,
                 CommentHandling = JsonCommentHandling.Skip,

@@ -104,6 +104,28 @@ public sealed class FieldRuleResolver
         return new ResolvedFieldRule(null, _profile.Defaults.UnknownField, "token", _profile.TextRules);
     }
 
+    internal static bool IsTerminatedContainerRule(ResolvedFieldRule rule, bool isContainer)
+        => rule.Action == FieldAction.Drop
+           || (rule.Action == FieldAction.Redact
+               && (isContainer || rule.Rule?.MatchType == FieldMatchType.JsonPath));
+
+    internal static bool IsUnderPrefix(string? jsonPath, IReadOnlyList<string> prefixes)
+    {
+        if (jsonPath is null || prefixes.Count == 0)
+            return false;
+
+        foreach (var prefix in prefixes)
+        {
+            if (jsonPath.Length > prefix.Length
+                && jsonPath.StartsWith(prefix, StringComparison.Ordinal)
+                && jsonPath[prefix.Length] is '.' or '[')
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private IReadOnlyList<TextRule> ResolveTextRules(FieldRule rule)
     {
         if (rule.Action != FieldAction.ScanText)

@@ -62,6 +62,7 @@ public sealed class TextViewModel : ObservableObject
     private TextDirection _direction;
     private CancellationTokenSource? _debounceCts;
     private string? _storeWarning;
+    private bool _previewDirty;
 
     /// <summary>Die Funde des letzten Vorwaertslaufs, parallel zu <see cref="Matches"/>.</summary>
     private IReadOnlyList<TextMatch> _lastFound = Array.Empty<TextMatch>();
@@ -153,6 +154,9 @@ public sealed class TextViewModel : ObservableObject
 
     public bool HasStoreWarning => _storeWarning is not null;
 
+    /// <summary>Vorgegebener Zeichensatz aus dem Profil fuer die Dateierkennung beim Laden.</summary>
+    public string? InputEncoding => _session.Profile.Input.Encoding;
+
     /// <summary>
     /// Stoesst den Dialog "Immer ersetzen…" fuer <paramref name="sample"/> an --
     /// aus der Textmarkierung (View-Codebehind liest sie aus dem TextBox) oder
@@ -191,6 +195,8 @@ public sealed class TextViewModel : ObservableObject
         {
             if (!SetProperty(ref _inputText, value))
                 return;
+
+            _previewDirty = true;
 
             // Die Hervorhebungen tragen Positionen im Text des letzten Laufs.
             // Nach jeder Aenderung stimmen sie bis zum naechsten Lauf nicht
@@ -346,6 +352,7 @@ public sealed class TextViewModel : ObservableObject
                 return;
 
             _direction = ziel;
+            _previewDirty = true;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsForward));
 
@@ -407,6 +414,7 @@ public sealed class TextViewModel : ObservableObject
             _alignment = null;
             _lastRunResult = "";
             _lastRunInput = "";
+            _previewDirty = false;
             SetResult("");
             MatchSummary = "";
             return;
@@ -416,6 +424,7 @@ public sealed class TextViewModel : ObservableObject
         {
             Matches.Clear();
             _lastRunInput = text;
+            _previewDirty = false;
             SetResult(text);
             MatchSummary = "Die Konfiguration ist fehlerhaft — siehe Profil.";
             return;
@@ -445,14 +454,18 @@ public sealed class TextViewModel : ObservableObject
         {
             Matches.Clear();
             _lastRunInput = text;
+            _previewDirty = false;
             SetResult(text);
             MatchSummary = ex.Message;
             return;
         }
 
+        var excluded = CaptureExcludedIfSameInput(text);
+
         _lastRunResult = Encoding.UTF8.GetString(result.Content);
         _lastRunInput = text;
         _lastFound = found;
+        _previewDirty = false;
 
         // Die Ersatzwerte je Fund kommen aus genau diesem einen Lauf, nicht
         // aus je einem eigenen PreviewValue-Aufruf: die unveraenderten
@@ -460,7 +473,7 @@ public sealed class TextViewModel : ObservableObject
         // stehen unveraendert auch im Ergebnistext.
         _alignment = found.Count == 0 ? [] : AlignReplacements(text, _lastRunResult, found);
 
-        RebuildMatches();
+        RebuildMatches(excluded);
         RecomputeResultText();
     }
 
@@ -478,6 +491,7 @@ public sealed class TextViewModel : ObservableObject
         catch (Exception ex) when (ex is ConfigurationException or MappingConflictException or MappingLockedException)
         {
             _lastRunInput = text;
+            _previewDirty = false;
             SetResult(text);
             MatchSummary = ex.Message;
             return;
@@ -488,6 +502,7 @@ public sealed class TextViewModel : ObservableObject
         // Die Rueckuebersetzung kennt keine Fundstellen zum Hervorheben (siehe
         // unten): beide Seiten bleiben einfarbig.
         _lastRunInput = text;
+        _previewDirty = false;
         SetResult(_lastRunResult);
 
         // Die Rueckuebersetzung findet ueber die Ersetzungstabelle statt,
@@ -502,7 +517,25 @@ public sealed class TextViewModel : ObservableObject
         };
     }
 
-    private void RebuildMatches()
+    private HashSet<(int Start, int Length, string RuleName, string Original)> CaptureExcludedIfSameInput(string text)
+    {
+        var excluded = new HashSet<(int Start, int Length, string RuleName, string Original)>();
+        if (!string.Equals(_lastRunInput, text, StringComparison.Ordinal) || Matches.Count != _lastFound.Count)
+            return excluded;
+
+        for (var i = 0; i < _lastFound.Count; i++)
+        {
+            if (!Matches[i].IsIncluded)
+            {
+                var match = _lastFound[i];
+                excluded.Add((match.Start, match.Length, match.Rule.Name, match.Value));
+            }
+        }
+
+        return excluded;
+    }
+
+    private void RebuildMatches(HashSet<(int Start, int Length, string RuleName, string Original)>? excluded = null)
     {
         Matches.Clear();
 
@@ -517,6 +550,11 @@ public sealed class TextViewModel : ObservableObject
                 DetermineScope(match.Rule),
                 !EingebauteRegeln.Contains(match.Rule.Name),
                 RequestAlwaysReplace, _onRemoveRuleRequested, _onEditRuleRequested);
+            if (canToggle && excluded is not null
+                && excluded.Contains((match.Start, match.Length, match.Rule.Name, match.Value)))
+            {
+                eintrag.IsIncluded = false;
+            }
             eintrag.IncludedChanged += RecomputeResultText;
             Matches.Add(eintrag);
         }
@@ -710,8 +748,11 @@ public sealed class TextViewModel : ObservableObject
         // Eine noch ausstehende Entprellung einholen: sonst gehoert der
         // angezeigte -- und gleich kopierte -- Text zum Stand vor der letzten
         // Aenderung, waehrend der Lauf unten den aktuellen Text verarbeitet.
+        // Steht die Vorschau schon auf demselben Text, bleibt sie unangetastet,
+        // damit abgewaehlte Haekchen erhalten bleiben (Befund A2).
         _debounceCts?.Cancel();
-        RefreshPreview();
+        if (_previewDirty || !string.Equals(_lastRunInput, _inputText, StringComparison.Ordinal))
+            RefreshPreview();
 
         if (!_session.TryGetEngine(out var engine, out _) || engine is null)
             return ResultText;
@@ -719,23 +760,62 @@ public sealed class TextViewModel : ObservableObject
         if (string.IsNullOrEmpty(_inputText))
             return ResultText;
 
-        var bytes = Encoding.UTF8.GetBytes(_inputText);
-
         try
         {
-            var result = IsReverse
-                ? engine.Deobfuscate(bytes, "eingabe.txt", new RunOptions())
-                : engine.Obfuscate(bytes, "eingabe.txt", new RunOptions());
-
-            var text = Encoding.UTF8.GetString(result.Content);
-
             if (IsReverse)
             {
+                var bytes = Encoding.UTF8.GetBytes(_inputText);
+                var result = engine.Deobfuscate(bytes, "eingabe.txt", new RunOptions());
+                var text = Encoding.UTF8.GetString(result.Content);
                 _lastRunResult = text;
                 SetResult(text);
             }
+            else if (_alignment is not null
+                     && Matches.Count == _lastFound.Count
+                     && Matches.Any(m => !m.IsIncluded))
+            {
+                var includedIndices = new List<int>();
+                var items = new List<(string Generator, string Plaintext)>();
+                for (var i = 0; i < _lastFound.Count; i++)
+                {
+                    if (!Matches[i].IsIncluded)
+                        continue;
+
+                    includedIndices.Add(i);
+                    items.Add((_lastFound[i].Rule.Generator, _lastFound[i].Value));
+                }
+
+                if (items.Count > 0)
+                {
+                    var realValues = engine.ObfuscateValues(items);
+                    var diverged = false;
+                    for (var k = 0; k < includedIndices.Count; k++)
+                    {
+                        var idx = includedIndices[k];
+                        if (_alignment[idx] != realValues[k])
+                        {
+                            _alignment[idx] = realValues[k];
+                            diverged = true;
+                        }
+                    }
+
+                    if (diverged)
+                    {
+                        var excluded = CaptureExcludedIfSameInput(_lastRunInput);
+                        RebuildMatches(excluded);
+                        StoreWarning = "Vorschau und tatsächlicher Lauf sind auseinandergelaufen; "
+                                       + "es gilt das Ergebnis des Laufs. Bitte vor der Weitergabe prüfen.";
+                    }
+                }
+
+                RecomputeResultText();
+            }
             else
             {
+                var bytes = Encoding.UTF8.GetBytes(_inputText);
+                var result = engine.Obfuscate(bytes, "eingabe.txt", new RunOptions());
+                var text = Encoding.UTF8.GetString(result.Content);
+
                 if (text != _lastRunResult)
                 {
                     // Der seltene Stoerfall. Die bisherigen Ersatzwerte sind

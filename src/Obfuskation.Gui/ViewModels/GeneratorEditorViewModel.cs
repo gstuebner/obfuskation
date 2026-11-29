@@ -505,17 +505,18 @@ public sealed class GeneratorEditorViewModel : ObservableObject
 
     /// <summary>
     /// Warnt beim Bearbeiten, sobald die Hoechstverschiebung vom
-    /// gespeicherten Wert abweicht. Die Datumsverschiebung hat keine
-    /// Ersetzungstabelle, sie rechnet nur zurueck -- und die Verschiebung
-    /// selbst wird aus diesem Wert abgeleitet. Nach einer Aenderung liessen
-    /// sich frueher erzeugte Pseudodaten nicht mehr korrekt zurueckfuehren,
-    /// und nichts im Lauf wuerde das bemerken.
+    /// gespeicherten Wert abweicht. Seit 1.14.0 wird der Versatz beim ersten
+    /// Lauf in der Ersetzungstabelle festgehalten (dateOffsets), sodass eine
+    /// Aenderung bestehende Bestaende nicht mehr verfaelscht, sondern wirkungslos
+    /// bleibt; fuer einen neuen Versatz braucht es einen neuen Generator
+    /// (Befund B2).
     /// </summary>
     public string? MaxDaysChangeWarning
         => ShowMaxDays && _originalMaxDays is { } bisher && MaxDays != bisher
-            ? $"Bisher {bisher} Tage. Eine Änderung ergibt eine andere Verschiebung: Pseudodateien, " +
-              "die mit dem bisherigen Wert entstanden sind, lassen sich danach nicht mehr korrekt " +
-              "zurückführen. Dieser Generator hat keine Ersetzungstabelle, er rechnet nur zurück."
+            ? $"Bisher {bisher} Tage. Für bestehende Ersetzungstabellen gilt weiterhin der beim ersten " +
+              "Lauf festgehaltene Versatz, damit ältere Dateien umkehrbar bleiben (der Lauf warnt darauf " +
+              "hin). Erst für einen neuen dateShift-Generator – oder eine neue Ersetzungstabelle – wirkt " +
+              "der neue Wert."
             : null;
 
     public bool HasMaxDaysChangeWarning => MaxDaysChangeWarning is not null;

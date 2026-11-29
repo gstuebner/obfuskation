@@ -71,12 +71,25 @@ public sealed class DateRangeGenerator : IPseudonymGenerator, IDateFormatGenerat
     /// ausdruecklich gesetzte Rahmen, und es bleibt beim Abbruch.
     /// </summary>
     public string? GenerateExpanded(ReadOnlySpan<byte> seed, string original, int attempt)
+        => GenerateExpanded(seed, original, attempt, dateFormat: null);
+
+    public string? GenerateExpanded(ReadOnlySpan<byte> seed, string original, int attempt, string? dateFormat)
     {
         if (_from.HasValue && _to.HasValue)
             return null;
 
-        if (!DateValues.TryParse(original, _formats, out var parsed, out var format))
+        DateTime parsed;
+        string format;
+        if (dateFormat is not null)
+        {
+            if (!DateValues.TryParseExact(original, dateFormat, out parsed))
+                throw Unreadable();
+            format = dateFormat;
+        }
+        else if (!DateValues.TryParse(original, _formats, out parsed, out format))
+        {
             throw Unreadable();
+        }
 
         return Draw(seed, parsed, format, widenYears: 1 + attempt / 25);
     }

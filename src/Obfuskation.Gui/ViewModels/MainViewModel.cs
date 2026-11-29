@@ -560,8 +560,8 @@ public sealed class MainViewModel : ObservableObject
 
             if (IsFreeTextFile)
             {
-                return "Diese Datei ist Fließtext — sie hat keine Felder. Es greifen die Muster unter "
-                       + "„Immer ersetzen…“.";
+                return "Diese Datei ist Fließtext — sie hat keine Felder. Es greifen die Textregeln unter "
+                       + "„Regeln bearbeiten…“.";
             }
 
             return "Keine Datei geöffnet.\n\nMit \u201eÖffnen\u2026\u201c eine CSV-, JSON- oder Textdatei wählen; "
@@ -722,9 +722,10 @@ public sealed class MainViewModel : ObservableObject
         string inhalt;
         try
         {
-            inhalt = File.ReadAllText(_dataFilePath);
+            var bytes = File.ReadAllBytes(_dataFilePath);
+            Core.Formats.TextFormatDetector.Detect(bytes, _session?.Profile.Input.Encoding, ",", out inhalt);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ConfigurationException or IOException or UnauthorizedAccessException)
         {
             StatusText = ex.Message;
             return;

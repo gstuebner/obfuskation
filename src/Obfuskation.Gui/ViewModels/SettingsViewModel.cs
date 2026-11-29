@@ -477,6 +477,7 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasUnsavedChanges));
         OnPropertyChanged(nameof(ShowGlobalCommentsWarning));
         TextRules?.RefreshGeneratorsList();
+        RefreshFieldRuleGeneratorsList();
     }
 
     private void OnGlobalGeneratorsChanged()
@@ -485,6 +486,13 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasUnsavedChanges));
         OnPropertyChanged(nameof(ShowGlobalCommentsWarning));
         TextRules?.RefreshGeneratorsList();
+        RefreshFieldRuleGeneratorsList();
+    }
+
+    private void RefreshFieldRuleGeneratorsList()
+    {
+        foreach (var entry in FieldRules)
+            entry.RefreshGeneratorsList();
     }
 
     // -------------------------------------------------------- Spaltenmuster
@@ -960,6 +968,8 @@ public sealed class GeneratorEntryViewModel : ObservableObject
 /// <summary>Ein Spaltenmuster (<see cref="ExtensionLibrary.FieldRules"/>) in der Liste "Spaltenmuster".</summary>
 public sealed class FieldNameRuleViewModel : ObservableObject
 {
+    private readonly Profile? _profile;
+    private readonly ExtensionLibrary _extensions;
     private readonly Action _onChanged;
     private readonly bool _canEdit;
     private readonly ObservableCollection<FieldNameRuleViewModel> _siblings;
@@ -969,21 +979,40 @@ public sealed class FieldNameRuleViewModel : ObservableObject
         ObservableCollection<FieldNameRuleViewModel> siblings, Action onRemove)
     {
         Rule = rule;
+        _profile = profile;
+        _extensions = extensions;
         _onChanged = onChanged;
         _canEdit = canEdit;
         _siblings = siblings;
 
+        Generators = new ObservableCollection<GeneratorOption>(BuildGeneratorOptions(profile, extensions));
+
+        RemoveCommand = new RelayCommand(onRemove, () => CanEdit);
+        MoveUpCommand = new RelayCommand(() => Move(-1), () => CanMoveUp);
+        MoveDownCommand = new RelayCommand(() => Move(1), () => CanMoveDown);
+    }
+
+    /// <summary>
+    /// Aktualisiert die Generatorauswahl dieser Zeile, nachdem im Reiter
+    /// „Eigene Generatoren“ Eintraege angelegt, umbenannt oder geloescht wurden (Befund B5).
+    /// </summary>
+    public void RefreshGeneratorsList()
+    {
+        Generators.Clear();
+        foreach (var option in BuildGeneratorOptions(_profile, _extensions))
+            Generators.Add(option);
+        OnPropertyChanged(nameof(Generator));
+    }
+
+    private static List<GeneratorOption> BuildGeneratorOptions(Profile? profile, ExtensionLibrary extensions)
+    {
         // Der Sonderwert "scanText" (Freitextfeld durchsuchen) steht neben den
         // eingebauten und eigenen Generatoren zur Wahl -- ein Spaltenmuster
         // kennt keinen Profilbezug, darum eine leere Vorgabe fuer die
         // Profilseite der Generatorenliste.
         var eintraege = new List<GeneratorOption> { new("scanText", "Freitextfeld durchsuchen") };
         eintraege.AddRange(GeneratorOption.For(profile ?? new Profile(), extensions));
-        Generators = new ObservableCollection<GeneratorOption>(eintraege);
-
-        RemoveCommand = new RelayCommand(onRemove, () => CanEdit);
-        MoveUpCommand = new RelayCommand(() => Move(-1), () => CanMoveUp);
-        MoveDownCommand = new RelayCommand(() => Move(1), () => CanMoveDown);
+        return eintraege;
     }
 
     public FieldNameRule Rule { get; }

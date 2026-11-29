@@ -334,7 +334,29 @@
          Arbeitsordner liegt jetzt unter _dev/. Nebenversion, weil
          sich Verhalten sichtbar aendert (Formatliste, Prioritaet, strenger
          Modus bei unbekannter Endung). -->
-    <Version>1.14.0</Version>
+    <!-- 1.14.1: Behebung der Codepruefung zu 1.14.0
+         (_dev/features+bugs/befunde-codepruefung-1.14.0.md): JSON-Container
+         lassen mit 'redact' keine Kindfelder im Klartext mehr durch,
+         Container-Aktionen werden vorab geprueft (A1); die Textansicht
+         erhaelt abgewaehlte Haekchen beim Kopieren/Speichern und schreibt
+         keine abgewaehlten Echtwerte in mapping.json (A2), liest Dateien mit
+         Zeichensatzerkennung statt starr UTF-8 (A3); Erweiterungs-Generatoren
+         und gleichnamige eingebaute Generatoren bleiben bei Optionen in der
+         Dateiansicht sauber getrennt, vorrangige regex-/jsonPath-Regeln
+         werden nicht fehlgebunden (A4, A5); scan meldet Muster-Treffer auch
+         hinter einem Echtwert-Befund in derselben Zeile und erkennt getrimmte
+         Pseudonyme (A6); konkrete jsonPath-Indizes greifen durchgaengig (A7);
+         eigene dateShift-Namensraeume erhalten eigene Versaetze, dateOffsets
+         ist schreibweisenunabhaengig, dateRange.GenerateExpanded uebernimmt das
+         Spaltenformat (A8). Dazu UTF-8-BOM/Win-1252-JSON in FieldInspector und
+         FieldSampler (B1), Dialoghinweise an 1.14.0 angepasst (B2), headerlose
+         CSV mit fuehrenden Leerzeilen (B3), '~'-Aufloesung bei init -c (B4),
+         Aktualisierung der Spaltenmuster-Auswahl (B5), PatternHelpButton-
+         Rueckmeldung (B6), unbrauchbare Profilnamen und Closing-Schutz (B7),
+         Erweiterungs-Tippfehler und doppelte Tabellennamen (B8) sowie
+         Abgleich der englischen README.md und Anwenderdokumentation (C1–C3).
+         Damit entfaellt der Hinweis auf den experimentellen Status. -->
+    <Version>1.14.1</Version>
 
     <!-- Lokal ist keine 8.0-Runtime installiert. Mit Major-Roll-Forward laufen
          "dotnet run" und "dotnet test" auf der vorhandenen 10.0-Runtime,

@@ -101,10 +101,14 @@ public sealed class GeneratorRegistry
                 redactor.SetPlaceholder(profile.Defaults.RedactionPlaceholder);
         }
 
-        // Die Datumsverschiebung wird aus dem Salt abgeleitet und bleibt damit
-        // ueber alle Laeufe desselben Profils konstant.
-        foreach (var dateShift in byName.Values.OfType<DateShiftGenerator>())
-            dateShift.SetOffsetFrom(deriver);
+        // Die Datumsverschiebung wird aus dem Salt und dem Namensraum
+        // abgeleitet und bleibt damit ueber alle Laeufe desselben Profils
+        // konstant (Befund A8).
+        foreach (var (key, generator) in byName)
+        {
+            if (generator is DateShiftGenerator dateShift)
+                dateShift.SetOffsetFrom(deriver, key);
+        }
 
         return new GeneratorRegistry(byName);
     }

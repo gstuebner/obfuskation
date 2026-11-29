@@ -322,6 +322,7 @@ public sealed class DialogService : IDialogService
         // nachgeholt; faellt sie nicht auf "verwerfen" oder "übernehmen" aus,
         // bleibt das Fenster offen.
         var schliessenBestaetigt = false;
+        var closingInProgress = false;
 
         viewModel.CloseRequested += () =>
         {
@@ -336,33 +337,45 @@ public sealed class DialogService : IDialogService
 
             e.Cancel = true;
 
+            if (closingInProgress)
+                return;
+
+            closingInProgress = true;
+
             Dispatcher.UIThread.Post(async () =>
             {
-                var confirm = new ConfirmWindow(
-                    "Ungespeicherte Änderungen",
-                    "„Regeln & Generatoren“ hat ungespeicherte Änderungen. Übernehmen, bevor das Fenster schließt?",
-                    new (string Label, string Result)[]
-                    {
-                        ("Weiter bearbeiten", "continue"),
-                        ("Verwerfen", "discard"),
-                        ("Übernehmen", "apply"),
-                    });
-
-                var ergebnis = await confirm.ShowDialog<string?>(window);
-
-                switch (ergebnis)
+                try
                 {
-                    case "apply":
-                        viewModel.ApplyCommand.Execute(null);
-                        // Schlaegt die Pruefung fehl, bleibt HasUnsavedChanges
-                        // wahr und CloseRequested wurde nicht ausgeloest -- das
-                        // Fenster bleibt dann offen, mit der Fehlerliste.
-                        break;
+                    var confirm = new ConfirmWindow(
+                        "Ungespeicherte Änderungen",
+                        "„Regeln & Generatoren“ hat ungespeicherte Änderungen. Übernehmen, bevor das Fenster schließt?",
+                        new (string Label, string Result)[]
+                        {
+                            ("Weiter bearbeiten", "continue"),
+                            ("Verwerfen", "discard"),
+                            ("Übernehmen", "apply"),
+                        });
 
-                    case "discard":
-                        schliessenBestaetigt = true;
-                        window.Close();
-                        break;
+                    var ergebnis = await confirm.ShowDialog<string?>(window);
+
+                    switch (ergebnis)
+                    {
+                        case "apply":
+                            viewModel.ApplyCommand.Execute(null);
+                            // Schlaegt die Pruefung fehl, bleibt HasUnsavedChanges
+                            // wahr und CloseRequested wurde nicht ausgeloest -- das
+                            // Fenster bleibt dann offen, mit der Fehlerliste.
+                            break;
+
+                        case "discard":
+                            schliessenBestaetigt = true;
+                            window.Close();
+                            break;
+                    }
+                }
+                finally
+                {
+                    closingInProgress = false;
                 }
             });
         };

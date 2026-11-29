@@ -161,7 +161,7 @@ public sealed class Pseudonymizer
                 // Erst wenn der einfache Vorrat nichts Freies mehr hergibt:
                 // so bleibt jedes bisher vergebene Pseudonym, was es war.
                 candidate = (generator as IExpandableGenerator)
-                    ?.GenerateExpanded(seed, plaintext, counter - MaxCollisionRetries);
+                    ?.GenerateExpanded(seed, plaintext, counter - MaxCollisionRetries, dateFormat);
                 if (candidate is null)
                     break;
             }

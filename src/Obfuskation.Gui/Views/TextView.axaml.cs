@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Obfuskation.Core.Formats;
 using Obfuskation.Gui.ViewModels;
 
 namespace Obfuskation.Gui.Views;
@@ -330,7 +331,9 @@ public partial class TextView : UserControl
             return;
         }
 
-        viewModel.SetInputFromOutside(await File.ReadAllTextAsync(pfad));
+        var bytes = await File.ReadAllBytesAsync(pfad);
+        TextFormatDetector.Detect(bytes, viewModel.InputEncoding, ",", out var text);
+        viewModel.SetInputFromOutside(text);
     }
 
     // ---------------------------------------------------- Text hinausgeben
@@ -365,8 +368,6 @@ public partial class TextView : UserControl
             if (topLevel is null)
                 return;
 
-            var text = viewModel.RunReal();
-
             var ziel = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Ergebnis speichern",
@@ -377,8 +378,11 @@ public partial class TextView : UserControl
             });
 
             var pfad = ziel?.TryGetLocalPath();
-            if (pfad is not null)
-                await File.WriteAllTextAsync(pfad, text);
+            if (pfad is null)
+                return;
+
+            var text = viewModel.RunReal();
+            await File.WriteAllTextAsync(pfad, text);
         }
         catch (Exception ex)
         {

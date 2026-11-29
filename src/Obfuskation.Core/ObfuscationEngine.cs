@@ -50,12 +50,14 @@ public sealed record RunResult(byte[] Content, RunReport Report);
 /// diesem Feld abbrechen.
 /// </param>
 /// <param name="IsFromDefault">Ob keine eigene Regel greift, sondern die Vorgabe.</param>
+/// <param name="Rule">Die getroffene Feldregel, oder <c>null</c> bei der Vorgabe.</param>
 public sealed record FieldAnalysis(
     string FieldName,
     FieldAction Action,
     string? Generator,
     bool IsDecided,
-    bool IsFromDefault);
+    bool IsFromDefault,
+    FieldRule? Rule = null);
 
 /// <summary>Struktur einer Datei samt der Behandlung, die jedes Feld erfahren wuerde.</summary>
 public sealed record AnalysisResult(InspectedFile File, IReadOnlyList<FieldAnalysis> Fields)
@@ -100,9 +102,11 @@ public sealed class ObfuscationEngine
         var issues = ProfileValidator.Validate(profile, _extensions);
 
         // Prueferwarnungen sieht sonst nur die Oberflaeche. Ein Tippfehler im
-        // Profil betrifft aber gerade die Kommandozeile mit ihren von Hand
-        // gepflegten Dateien; er gehoert deshalb in jeden Laufbericht (Befund C5).
-        var unknownPaths = profile.UnknownProperties.Select(u => u.Path).ToHashSet(StringComparer.Ordinal);
+        // Profil oder in der Erweiterungsdatei betrifft aber gerade die
+        // Kommandozeile; er gehoert deshalb in jeden Laufbericht (Befund C5 / B8).
+        var unknownPaths = profile.UnknownProperties.Select(u => u.Path)
+            .Concat(_extensions.UnknownProperties.Select(u => $"extensions.{u.Path}"))
+            .ToHashSet(StringComparer.Ordinal);
         _profileWarnings = issues
             .Where(issue => issue.Severity == ValidationSeverity.Warning && unknownPaths.Contains(issue.Path))
             .Select(issue => issue.Message)
@@ -136,32 +140,70 @@ public sealed class ObfuscationEngine
         var resolver = CreateResolver(options);
 
         // Bei JSON entscheidet der Lauf je Pfad (Befund B1); die Feldliste
-        // muss dasselbe zeigen. Ein Feld gilt als entschieden, wenn es das an
-        // jedem seiner Pfade ist, und zeigt die Regel seines ersten offenen
-        // oder sonst seines tiefsten Pfades -- dort sitzt der Wert.
+        // muss dasselbe zeigen. Bestehen Regeln mit konkreten Indizes, bleiben
+        // die Indizes auch in der Analyse erhalten (Befund A7).
         var occurrences = file.Format == DataFormat.Json
-            ? JsonProcessor.ListFields(content, _profile.Input.Encoding)
+            ? JsonProcessor.ListFields(
+                content, _profile.Input.Encoding, JsonProcessor.HasConcreteIndexRules(_effectiveProfile))
             : Array.Empty<FieldOccurrence>();
+
+        var terminatedPrefixes = new List<string>();
+        var coveredActionByPath = new Dictionary<string, ResolvedFieldRule>(StringComparer.Ordinal);
+        foreach (var occurrence in occurrences)
+        {
+            if (FieldRuleResolver.IsUnderPrefix(occurrence.JsonPath, terminatedPrefixes))
+                continue;
+
+            var resolved = resolver.Resolve(occurrence.Name, occurrence.JsonPath);
+            if (occurrence.JsonPath is not null
+                && FieldRuleResolver.IsTerminatedContainerRule(resolved, occurrence.IsContainer))
+            {
+                terminatedPrefixes.Add(occurrence.JsonPath);
+                coveredActionByPath[occurrence.JsonPath] = resolved;
+            }
+        }
 
         var fields = new List<FieldAnalysis>(file.FieldNames.Count);
         foreach (var fieldName in file.FieldNames)
         {
-            var rules = occurrences
+            var matching = occurrences
                 .Where(o => !o.IsNameless && string.Equals(o.Name, fieldName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var active = matching
+                .Where(o => !FieldRuleResolver.IsUnderPrefix(o.JsonPath, terminatedPrefixes))
                 .OrderByDescending(o => o.JsonPath!.Length)
                 .Select(o => resolver.Resolve(o.Name, o.JsonPath))
                 .ToList();
-            if (rules.Count == 0)
-                rules.Add(resolver.Resolve(fieldName));
 
-            var rule = rules.FirstOrDefault(r => r.Action == FieldAction.Error) ?? rules[0];
+            if (active.Count == 0 && matching.Count > 0)
+            {
+                // Saemtliche Vorkommen dieses Feldes liegen in einem geschwaerzten
+                // oder entfernten Container und werden nicht separat durchlaufen.
+                var coveringPrefix = terminatedPrefixes.First(prefix =>
+                    FieldRuleResolver.IsUnderPrefix(matching[0].JsonPath, [prefix]));
+                var parentRule = coveredActionByPath[coveringPrefix];
+                fields.Add(new FieldAnalysis(
+                    fieldName,
+                    parentRule.Action,
+                    parentRule.Generator,
+                    IsDecided: true,
+                    IsFromDefault: false,
+                    parentRule.Rule));
+                continue;
+            }
+
+            if (active.Count == 0)
+                active.Add(resolver.Resolve(fieldName));
+
+            var rule = active.FirstOrDefault(r => r.Action == FieldAction.Error) ?? active[0];
 
             fields.Add(new FieldAnalysis(
                 fieldName,
                 rule.Action,
                 rule.Generator,
                 IsDecided: rule.Action != FieldAction.Error,
-                rule.IsFromDefault));
+                rule.IsFromDefault,
+                rule.Rule));
         }
 
         // Namenlose Werte (Elemente eines Wurzelfeldes) laufen ohne eigene
@@ -175,7 +217,8 @@ public sealed class ObfuscationEngine
                 asText ? FieldAction.ScanText : rule.Action,
                 rule.Generator,
                 IsDecided: rule.Action != FieldAction.Error,
-                rule.IsFromDefault));
+                rule.IsFromDefault,
+                rule.Rule));
         }
 
         return new AnalysisResult(file, fields);
@@ -226,6 +269,39 @@ public sealed class ObfuscationEngine
     {
         using var store = OpenStore(new RunOptions { AllowUnsafeStore = allowUnsafeStore }, readOnly: false);
         store.EnsureCreated();
+    }
+
+    /// <summary>
+    /// Pseudonymisiert gezielt einzelne Werte (etwa die angehakten Funde der
+    /// Textansicht, Befund A2), sodass abgewaehlte Stellen weder ersetzt noch
+    /// in der Ersetzungstabelle festgehalten werden.
+    /// </summary>
+    public IReadOnlyList<string> ObfuscateValues(
+        IReadOnlyList<(string Generator, string Plaintext)> items, RunOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        options ??= new RunOptions();
+
+        if (items.Count == 0)
+            return Array.Empty<string>();
+
+        using var store = OpenStore(options, readOnly: options.DryRun);
+        var deriver = new SeedDeriver(store.Salt);
+        var generators = BuildGenerators(deriver, store, report: null);
+        var pseudonymizer = CreatePseudonymizer(deriver, generators, store);
+
+        var results = new List<string>(items.Count);
+        foreach (var (generator, plaintext) in items)
+            results.Add(pseudonymizer.Pseudonymize(generator, plaintext, persist: !options.DryRun));
+
+        if (!options.DryRun)
+        {
+            RecordDateOffsets(generators, store);
+            store.EnsureCreated();
+            store.Save();
+        }
+
+        return results;
     }
 
     /// <param name="progress">
@@ -446,12 +522,14 @@ public sealed class ObfuscationEngine
     {
         Version = profile.Version,
         ProfileName = profile.ProfileName,
+        Description = profile.Description,
         MappingStore = profile.MappingStore,
         Input = profile.Input,
         Defaults = new ProfileDefaults
         {
             UnknownField = FieldAction.Error,
             RedactionPlaceholder = profile.Defaults.RedactionPlaceholder,
+            EmptyValues = profile.Defaults.EmptyValues,
         },
         Fields = profile.Fields,
         TextRules = profile.TextRules,

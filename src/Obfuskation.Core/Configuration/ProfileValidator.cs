@@ -176,6 +176,16 @@ public static class ProfileValidator
                 "nächsten Speichern über die Oberfläche entfällt sie."));
         }
 
+        // Dasselbe fuer die Erweiterungsdatei obfuskation.json (Befund B8).
+        foreach (var unknown in extensions.UnknownProperties)
+        {
+            var path = $"extensions.{unknown.Path}";
+            var hint = unknown.Suggestion is null ? "" : $" Gemeint ist vermutlich '{unknown.Suggestion}'.";
+            issues.Add(new ValidationIssue(path, ValidationSeverity.Warning,
+                $"Die Eigenschaft '{path}' ist unbekannt und bleibt wirkungslos.{hint} Beim " +
+                "nächsten Speichern über die Oberfläche entfällt sie."));
+        }
+
         ValidateGenerators(profile, extensions, issues);
         ValidateTextRules(profile, extensions, issues);
         ValidateFields(profile, extensions, issues);
@@ -610,11 +620,28 @@ public static class ProfileValidator
         var tables = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         var declared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tablesComplete = true;
+
+        if (settings.DuplicateTableNames is { Count: > 0 })
+        {
+            tablesComplete = false;
+            foreach (var duplicate in settings.DuplicateTableNames)
+            {
+                issues.Add(new ValidationIssue($"{pathPrefix}.{key}.tables.{duplicate}", ValidationSeverity.Error,
+                    $"Der Tabellenname '{duplicate}' ist mehrfach vorhanden (Groß-/Kleinschreibung wird nicht unterschieden)."));
+            }
+        }
+
         if (settings.Tables is not null)
         {
             foreach (var (name, values) in settings.Tables)
             {
-                declared.Add(name);
+                if (!declared.Add(name))
+                {
+                    tablesComplete = false;
+                    issues.Add(new ValidationIssue($"{pathPrefix}.{key}.tables.{name}", ValidationSeverity.Error,
+                        $"Der Tabellenname '{name}' ist mehrfach vorhanden (Groß-/Kleinschreibung wird nicht unterschieden)."));
+                    continue;
+                }
 
                 if (!GeneratorExpression.TableNamePattern.IsMatch(name))
                 {
